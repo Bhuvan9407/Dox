@@ -27,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bhuvan.dox.data.settings.SettingsViewModel
 import com.bhuvan.dox.ui.theme.DoxTheme
 
 class MainActivity : ComponentActivity() {
@@ -34,7 +37,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            DoxTheme {
+            val settingsViewModel: SettingsViewModel = viewModel()
+            val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+
+            DoxTheme(
+                themeMode = settings.themeMode,
+                materialYou = settings.materialYou,
+                paletteStyle = settings.paletteStyle,
+                appFont = settings.appFont,
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     DoxHome()
                 }
