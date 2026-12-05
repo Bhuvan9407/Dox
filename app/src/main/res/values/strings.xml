@@ -1,31 +1,3 @@
 <resources>
     <string name="app_name">Dox</string>
-
-    <string name="settings_title">Settings</string>
-    <string name="settings_interface">Interface</string>
-    <string name="settings_application">Application</string>
-    <string name="settings_about">About</string>
-
-    <string name="settings_theme_mode">Theme mode</string>
-    <string name="settings_theme_system">System</string>
-    <string name="settings_theme_light">Light</string>
-    <string name="settings_theme_dark">Dark</string>
-
-    <string name="settings_material_you">Material You</string>
-
-    <string name="settings_palette_style">Palette style</string>
-    <string name="settings_palette_tonal_spot">Tonal Spot</string>
-    <string name="settings_palette_vibrant">Vibrant</string>
-    <string name="settings_palette_expressive">Expressive</string>
-    <string name="settings_palette_monochrome">Monochrome</string>
-    <string name="settings_palette_neutral">Neutral</string>
-
-    <string name="settings_font">Font</string>
-    <string name="settings_font_default">Default</string>
-    <string name="settings_font_inter">Inter</string>
-    <string name="settings_font_manrope">Manrope</string>
-    <string name="settings_font_space_grotesk">Space Grotesk</string>
-
-    <string name="settings_back">Back</string>
-    <string name="settings_show_options">Show options</string>
 </resources>
