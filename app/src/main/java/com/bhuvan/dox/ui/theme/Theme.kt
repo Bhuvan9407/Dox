@@ -12,13 +12,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 
 /**
  * Controls which system setting [DoxTheme] follows when picking a light or dark color scheme.
@@ -29,79 +30,27 @@ enum class ThemeMode {
     DARK,
 }
 
-/**
- * Dox's Material 3 Expressive palette, built around a deep blue seed.
- */
-private val DoxLightColorScheme = lightColorScheme(
-    primary = Color(0xFF3B5BA9),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCE1FF),
-    onPrimaryContainer = Color(0xFF00174B),
-    inversePrimary = Color(0xFFB4C5FF),
-    secondary = Color(0xFF585E71),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCE2F9),
-    onSecondaryContainer = Color(0xFF151B2C),
-    tertiary = Color(0xFF735572),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFED7FB),
-    onTertiaryContainer = Color(0xFF2A122B),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFFEFBFF),
-    onBackground = Color(0xFF1B1B1F),
-    surface = Color(0xFFFEFBFF),
-    onSurface = Color(0xFF1B1B1F),
-    surfaceVariant = Color(0xFFE1E1EC),
-    onSurfaceVariant = Color(0xFF44464F),
-    outline = Color(0xFF757780),
-    inverseSurface = Color(0xFF303034),
-    inverseOnSurface = Color(0xFFF2F0F4),
-)
-
-private val DoxDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFB4C5FF),
-    onPrimary = Color(0xFF072978),
-    primaryContainer = Color(0xFF22448F),
-    onPrimaryContainer = Color(0xFFDCE1FF),
-    inversePrimary = Color(0xFF3B5BA9),
-    secondary = Color(0xFFC0C6DD),
-    onSecondary = Color(0xFF2A3042),
-    secondaryContainer = Color(0xFF404659),
-    onSecondaryContainer = Color(0xFFDCE2F9),
-    tertiary = Color(0xFFE1BBDF),
-    onTertiary = Color(0xFF412741),
-    tertiaryContainer = Color(0xFF593D58),
-    onTertiaryContainer = Color(0xFFFED7FB),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF1B1B1F),
-    onBackground = Color(0xFFE4E1E6),
-    surface = Color(0xFF1B1B1F),
-    onSurface = Color(0xFFE4E1E6),
-    surfaceVariant = Color(0xFF44464F),
-    onSurfaceVariant = Color(0xFFC5C6D0),
-    outline = Color(0xFF8F909A),
-    inverseSurface = Color(0xFFE4E1E6),
-    inverseOnSurface = Color(0xFF1B1B1F),
-)
+/** Dox's default deep blue seed color. */
+val DefaultThemeColor = Color(0xFF3B5BA9)
 
 /**
  * Applies the Dox Material 3 Expressive theme.
  *
  * @param themeMode whether to follow the system, force light, or force dark.
  * @param pureBlack when dark, use a true black background and surface (OLED friendly).
- * @param dynamicColor use the wallpaper-derived palette on Android 12 and above.
+ * @param dynamicColor use the wallpaper-derived palette on Android 12 and above (Material You).
+ * @param themeColor seed color used to generate the palette when Material You is off.
+ * @param paletteStyle how the palette is generated from the seed color.
+ * @param font font family applied to every text style.
  */
 @Composable
 fun DoxTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     pureBlack: Boolean = false,
     dynamicColor: Boolean = true,
+    themeColor: Color = DefaultThemeColor,
+    paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
+    font: AppFont = AppFont.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -111,28 +60,37 @@ fun DoxTheme(
     }
 
     val context = LocalContext.current
-    val baseColorScheme: ColorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val useSystemColors = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val colorScheme: ColorScheme = remember(
+        darkTheme, useSystemColors, themeColor, paletteStyle, pureBlack, context,
+    ) {
+        val base = when {
+            // Material You with the default style: use the system colors exactly as Android made them.
+            useSystemColors && paletteStyle == PaletteStyle.TonalSpot -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+
+            // Otherwise generate our own scheme. The seed is the wallpaper color (Material You on)
+            // or the color picked in Settings (Material You off).
+            else -> {
+                val seed = if (useSystemColors) dynamicLightColorScheme(context).primary else themeColor
+                dynamicColorScheme(
+                    seedColor = seed,
+                    isDark = darkTheme,
+                    style = paletteStyle,
+                )
+            }
         }
-
-        darkTheme -> DoxDarkColorScheme
-        else -> DoxLightColorScheme
+        if (pureBlack && darkTheme) base.copy(background = Color.Black, surface = Color.Black) else base
     }
 
-    val colorScheme = if (pureBlack && darkTheme) {
-        baseColorScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-        )
-    } else {
-        baseColorScheme
-    }
+    val typography = remember(font) { typographyFor(font) }
 
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         motionScheme = MotionScheme.expressive(),
-        typography = Typography,
+        typography = typography,
         content = content,
     )
 }
