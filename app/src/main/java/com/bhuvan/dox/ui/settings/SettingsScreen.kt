@@ -18,6 +18,7 @@ import com.bhuvan.dox.ui.components.SectionHeader
 import com.bhuvan.dox.ui.components.SettingsGroup
 import com.bhuvan.dox.ui.components.SettingsScaffold
 import com.bhuvan.dox.ui.components.SwitchPreference
+import com.bhuvan.dox.ui.theme.QuickFontManager
 import com.bhuvan.dox.ui.theme.ThemeMode
 import com.materialkolor.PaletteStyle
 
@@ -36,13 +37,13 @@ private fun PaletteStyle.label(): String =
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit,
+    onFontsClick: () -> Unit,
     onUpdatesClick: () -> Unit,
     onAboutClick: () -> Unit,
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var showColorDialog by remember { mutableStateOf(false) }
-    var showFontDialog by remember { mutableStateOf(false) }
 
     // Pure black only makes sense when the app is actually dark right now.
     val systemDark = isSystemInDarkTheme()
@@ -111,10 +112,101 @@ fun SettingsScreen(
                 )
             }
             item { shape ->
+                val fontSubtitle = when (settings.activeFontId) {
+                    QuickFontManager.SYSTEM_ID -> "System default"
+                    QuickFontManager.CUSTOM_ID -> settings.customFontName.ifBlank { "Custom font" }
+                    else -> QuickFontManager.find(settings.activeFontId)?.label ?: "System default"
+                }
                 NavigationPreference(
                     title = "Fonts",
-                    subtitle = settings.font.label,
-                    onClick = { showFontDialog = true },
+                    subtitle = fontSubtitle,
+                    onClick = onFontsClick,
+                    shape = shape,
+                )
+            }
+        }
+
+        SectionHeader("General")
+        SettingsGroup {
+            item { shape ->
+                SwitchPreference(
+                    title = "Auto-save",
+                    subtitle = "Automatically save edits to documents while working",
+                    checked = settings.autoSave,
+                    onCheckedChange = viewModel::setAutoSave,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                SwitchPreference(
+                    title = "Keep screen on",
+                    subtitle = "Prevent the screen from turning off while reading",
+                    checked = settings.keepScreenOn,
+                    onCheckedChange = viewModel::setKeepScreenOn,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                SwitchPreference(
+                    title = "Open in edit mode",
+                    subtitle = "Start editable documents directly in edit mode",
+                    checked = settings.openInEditMode,
+                    onCheckedChange = viewModel::setOpenInEditMode,
+                    shape = shape,
+                )
+            }
+        }
+
+        SectionHeader("Text Files")
+        SettingsGroup {
+            item { shape ->
+                SwitchPreference(
+                    title = "Word wrap",
+                    subtitle = "Wrap long lines to fit the screen width",
+                    checked = settings.textWordWrap,
+                    onCheckedChange = viewModel::setTextWordWrap,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                SwitchPreference(
+                    title = "Show line numbers",
+                    subtitle = "Display logical line numbers beside the text",
+                    checked = settings.textLineNumbers,
+                    onCheckedChange = viewModel::setTextLineNumbers,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                SwitchPreference(
+                    title = "Monospace font",
+                    subtitle = "Use a fixed-width typeface for plain text files",
+                    checked = settings.textMonospace,
+                    onCheckedChange = viewModel::setTextMonospace,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                DropdownPreference(
+                    title = "Text size",
+                    subtitle = "Default reading and editing font size",
+                    selected = settings.textFontSizeSp,
+                    options = listOf(12, 14, 16, 18, 20, 22, 24, 28),
+                    optionLabel = { "$it sp" },
+                    onSelect = viewModel::setTextFontSizeSp,
+                    shape = shape,
+                )
+            }
+        }
+
+        SectionHeader("PDF Files")
+        SettingsGroup {
+            item { shape ->
+                SwitchPreference(
+                    title = "Dark page view",
+                    subtitle = "Invert PDF page colors for comfortable night reading",
+                    checked = settings.pdfDarkPageView,
+                    onCheckedChange = viewModel::setPdfDarkPageView,
                     shape = shape,
                 )
             }
@@ -145,13 +237,6 @@ fun SettingsScreen(
             selected = Color(settings.themeColor),
             onSelect = { viewModel.setThemeColor(it.toArgb()) },
             onDismiss = { showColorDialog = false },
-        )
-    }
-    if (showFontDialog) {
-        FontDialog(
-            selected = settings.font,
-            onSelect = viewModel::setFont,
-            onDismiss = { showFontDialog = false },
         )
     }
 }

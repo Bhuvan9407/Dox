@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bhuvan.dox.data.DocType
+import com.bhuvan.dox.ui.theme.surfaceRowColor
 
 val DocType.icon: ImageVector
     get() = when (this) {
@@ -42,7 +43,7 @@ fun FileTypeIcon(type: DocType, modifier: Modifier = Modifier, size: Dp = 40.dp)
         DocType.XLSX -> scheme.secondaryContainer to scheme.onSecondaryContainer
         DocType.PPTX -> scheme.tertiaryContainer to scheme.onTertiaryContainer
         DocType.PDF -> scheme.errorContainer to scheme.onErrorContainer
-        DocType.TXT -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+        DocType.TXT -> scheme.surfaceRowColor(pressed = true) to scheme.onSurfaceVariant
     }
     Box(
         modifier = modifier

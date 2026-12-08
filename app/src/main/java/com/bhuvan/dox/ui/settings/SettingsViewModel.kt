@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bhuvan.dox.data.AppSettings
 import com.bhuvan.dox.data.SettingsRepository
-import com.bhuvan.dox.ui.theme.AppFont
 import com.bhuvan.dox.ui.theme.ThemeMode
 import com.materialkolor.PaletteStyle
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,5 +27,17 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setDynamicColor(enabled: Boolean) { viewModelScope.launch { repository.setDynamicColor(enabled) } }
     fun setThemeColor(argb: Int) { viewModelScope.launch { repository.setThemeColor(argb) } }
     fun setPaletteStyle(style: PaletteStyle) { viewModelScope.launch { repository.setPaletteStyle(style) } }
-    fun setFont(font: AppFont) { viewModelScope.launch { repository.setFont(font) } }
+    fun setActiveFontId(id: String) { viewModelScope.launch { repository.setActiveFontId(id) } }
+    fun setCustomFont(fileName: String, displayName: String) {
+        viewModelScope.launch { repository.setCustomFont(fileName, displayName) }
+    }
+    fun resetFont() { viewModelScope.launch { repository.resetFont() } }
+    fun setAutoSave(enabled: Boolean) { viewModelScope.launch { repository.setAutoSave(enabled) } }
+    fun setKeepScreenOn(enabled: Boolean) { viewModelScope.launch { repository.setKeepScreenOn(enabled) } }
+    fun setOpenInEditMode(enabled: Boolean) { viewModelScope.launch { repository.setOpenInEditMode(enabled) } }
+    fun setTextWordWrap(enabled: Boolean) { viewModelScope.launch { repository.setTextWordWrap(enabled) } }
+    fun setTextLineNumbers(enabled: Boolean) { viewModelScope.launch { repository.setTextLineNumbers(enabled) } }
+    fun setTextMonospace(enabled: Boolean) { viewModelScope.launch { repository.setTextMonospace(enabled) } }
+    fun setTextFontSizeSp(sizeSp: Int) { viewModelScope.launch { repository.setTextFontSizeSp(sizeSp) } }
+    fun setPdfDarkPageView(enabled: Boolean) { viewModelScope.launch { repository.setPdfDarkPageView(enabled) } }
 }

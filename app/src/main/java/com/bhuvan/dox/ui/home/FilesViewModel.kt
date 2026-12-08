@@ -46,4 +46,8 @@ class FilesViewModel(app: Application) : AndroidViewModel(app) {
     fun rename(file: DoxFile, newFullName: String, onResult: (Boolean) -> Unit) {
         viewModelScope.launch { onResult(repo.rename(file.uri, newFullName)) }
     }
+
+    fun refreshMetadata(uri: String) {
+        viewModelScope.launch { repo.refreshMetadata(Uri.parse(uri)) }
+    }
 }

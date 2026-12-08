@@ -25,7 +25,8 @@ fun SettingsAwareDoxTheme(content: @Composable () -> Unit) {
         dynamicColor = settings.dynamicColor,
         themeColor = Color(settings.themeColor),
         paletteStyle = settings.paletteStyle,
-        font = settings.font,
+        activeFontId = settings.activeFontId,
+        customFontFile = settings.customFontFile,
         content = content,
     )
 }

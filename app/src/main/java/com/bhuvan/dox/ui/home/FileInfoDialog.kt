@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bhuvan.dox.data.DoxFile
 import com.bhuvan.dox.ui.components.FileTypeIcon
+import com.bhuvan.dox.ui.theme.surfaceRowColor
 import com.bhuvan.dox.util.formatDateTime
 import com.bhuvan.dox.util.formatFileSize
 
@@ -49,7 +50,7 @@ fun FileInfoDialog(
                         .fillMaxWidth()
                         .height(128.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        .background(MaterialTheme.colorScheme.surfaceRowColor(pressed = true)),
                     contentAlignment = Alignment.Center,
                 ) {
                     FileTypeIcon(file.type, size = 72.dp)

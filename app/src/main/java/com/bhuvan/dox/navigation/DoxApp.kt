@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,7 +30,9 @@ import com.bhuvan.dox.ui.home.HomeScreen
 import com.bhuvan.dox.ui.home.RecentFilesScreen
 import com.bhuvan.dox.ui.reader.ReaderScreen
 import com.bhuvan.dox.ui.settings.AboutScreen
+import com.bhuvan.dox.ui.settings.FontsScreen
 import com.bhuvan.dox.ui.settings.SettingsScreen
+import com.bhuvan.dox.ui.settings.SettingsViewModel
 import com.bhuvan.dox.ui.settings.UpdatesScreen
 import com.bhuvan.dox.ui.settings.UpdatesViewModel
 import com.bhuvan.dox.util.openUrl
@@ -38,6 +41,7 @@ import com.bhuvan.dox.util.openUrl
 object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
+    const val FONTS = "settings/fonts"
     const val UPDATES = "settings/updates"
     const val ABOUT = "settings/about"
     const val RECENTS = "recents"
@@ -63,23 +67,26 @@ fun DoxApp() {
 
     // Recent + favourite files, shared by Home, Recent files and the reader.
     val filesViewModel: FilesViewModel = viewModel()
+    // Pre-warmed settings state so navigating to Settings, Fonts, or Readers never stalls on DataStore.
+    val settingsViewModel: SettingsViewModel = viewModel()
 
     // Timing comes from the theme's Material motion scheme (the same one Metrolist uses).
     val motionScheme = MaterialTheme.motionScheme
-    val spatialSpec = motionScheme.fastSpatialSpec<Float>()
-    val effectsSpec = motionScheme.fastEffectsSpec<Float>()
+    val spatialSpec = remember(motionScheme) { motionScheme.fastSpatialSpec<Float>() }
+    val effectsSpec = remember(motionScheme) { motionScheme.fastEffectsSpec<Float>() }
 
     // The Surface paints the background behind the animating screens so nothing "shows through".
     Surface(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
-            // Same motion as Metrolist: the new screen scales up from 96% while fading in,
-            // the old one scales down to 96% while fading out. Going back plays the same effect.
-            enterTransition = { scaleIn(spatialSpec, initialScale = 1.00f) + fadeIn(effectsSpec) },
+            // Exact transition from Metrolist's NavigationTransition: both entering and exiting
+            // screens scale smoothly between 0.96f and 1.00f with fastSpatialSpec + fastEffectsSpec.
+            enterTransition = { scaleIn(spatialSpec, initialScale = 0.96f) + fadeIn(effectsSpec) },
             exitTransition = { scaleOut(spatialSpec, targetScale = 0.96f) + fadeOut(effectsSpec) },
             popEnterTransition = { scaleIn(spatialSpec, initialScale = 0.96f) + fadeIn(effectsSpec) },
             popExitTransition = { scaleOut(spatialSpec, targetScale = 0.96f) + fadeOut(effectsSpec) },
+            sizeTransform = null,
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -107,14 +114,23 @@ fun DoxApp() {
                     uri = entry.arguments?.getString("uri").orEmpty(),
                     writeMode = entry.arguments?.getBoolean("write") ?: false,
                     viewModel = filesViewModel,
+                    settingsViewModel = settingsViewModel,
                     onBackClick = { navController.popBackStack() },
                 )
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     onBackClick = { navController.popBackStack() },
+                    onFontsClick = { navController.navigate(Routes.FONTS) },
                     onUpdatesClick = { navController.navigate(Routes.UPDATES) },
                     onAboutClick = { navController.navigate(Routes.ABOUT) },
+                    viewModel = settingsViewModel,
+                )
+            }
+            composable(Routes.FONTS) {
+                FontsScreen(
+                    onBackClick = { navController.popBackStack() },
+                    viewModel = settingsViewModel,
                 )
             }
             composable(Routes.UPDATES) {

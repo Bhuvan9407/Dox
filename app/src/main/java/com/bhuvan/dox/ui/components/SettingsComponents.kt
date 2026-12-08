@@ -22,8 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,8 +38,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
+import com.bhuvan.dox.ui.theme.surfaceRowColor
 
 /* -------------------------------------------------------------------------- */
 /*  Screen frame                                                              */
@@ -117,7 +119,7 @@ private fun PreferenceCard(
 ) {
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceRowColor(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -179,7 +181,7 @@ fun SwitchPreference(
     }
 }
 
-/** Title on the left, current value (in the primary color) plus a chevron on the right. */
+/** Title on the left, current value (in the primary color) plus an expressive popup chooser. */
 @Composable
 fun <T> DropdownPreference(
     title: String,
@@ -191,11 +193,16 @@ fun <T> DropdownPreference(
     subtitle: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var anchorOffset by remember { mutableStateOf(IntOffset.Zero) }
 
-    PreferenceCard(shape = shape, onClick = { expanded = true }) {
-        TitleAndSubtitle(title, subtitle, Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Box {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .trackPressPosition { anchorOffset = it.round() },
+    ) {
+        PreferenceCard(shape = shape, onClick = { expanded = true }) {
+            TitleAndSubtitle(title, subtitle, Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = optionLabel(selected),
@@ -203,20 +210,21 @@ fun <T> DropdownPreference(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(8.dp))
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                options.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(optionLabel(option)) },
-                        onClick = {
-                            onSelect(option)
-                            expanded = false
-                        },
-                    )
-                }
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                )
             }
         }
+        ExpressiveSelectionMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            anchorOffset = anchorOffset,
+            options = options,
+            selectedOption = selected,
+            optionLabel = { optionLabel(it) },
+            onOptionSelected = onSelect,
+        )
     }
 }
 
@@ -244,7 +252,7 @@ fun SettingsCard(
 ) {
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceRowColor(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

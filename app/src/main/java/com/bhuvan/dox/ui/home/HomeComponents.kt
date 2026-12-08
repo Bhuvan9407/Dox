@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bhuvan.dox.data.DoxFile
 import com.bhuvan.dox.ui.components.FileTypeIcon
+import com.bhuvan.dox.ui.theme.surfaceRowColor
 import com.bhuvan.dox.util.formatRelative
 
 /* ----------------------------- top bar ----------------------------- */
@@ -118,7 +119,7 @@ private fun SearchPill(
     onSearchClose: () -> Unit,
 ) {
     val container by androidx.compose.animation.animateColorAsState(
-        if (searching) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+        if (searching) MaterialTheme.colorScheme.surfaceRowColor(pressed = true) else Color.Transparent,
         label = "pillColor",
     )
     Surface(
@@ -247,7 +248,7 @@ fun FavouriteCard(
     Surface(
         modifier = Modifier.width(136.dp),
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceRowColor(),
     ) {
         Column(
             modifier = Modifier

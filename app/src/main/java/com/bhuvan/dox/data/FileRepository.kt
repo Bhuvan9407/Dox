@@ -61,6 +61,25 @@ class FileRepository(context: Context) {
         edit { list -> list.map { if (it.uri == uri) it.copy(lastOpened = null) else it } }
     }
 
+    /** Refreshes size & lastModified in DataStore after saving edits to [uri]. */
+    suspend fun refreshMetadata(uri: Uri) = withContext(Dispatchers.IO) {
+        val fresh = readFile(uri) ?: return@withContext
+        val now = System.currentTimeMillis()
+        edit { list ->
+            list.map {
+                if (it.uri != fresh.uri) it
+                else it.copy(
+                    name = fresh.name,
+                    size = fresh.size,
+                    lastModified = if (fresh.lastModified > 0L) fresh.lastModified else now,
+                )
+            }
+        }
+    }
+
+    /** Queries current metadata for [uri] without altering recents/favourites. */
+    suspend fun resolve(uri: Uri): DoxFile? = withContext(Dispatchers.IO) { readFile(uri) }
+
     /** Renames the real file. Returns false if the storage provider refuses. */
     suspend fun rename(uri: String, newFullName: String): Boolean = withContext(Dispatchers.IO) {
         val renamed = try {
