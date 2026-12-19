@@ -38,6 +38,7 @@ import com.bhuvan.dox.ui.theme.surfaceRowColor
 fun ReaderScreen(
     uri: String,
     writeMode: Boolean,
+    mimeHint: String? = null,
     viewModel: FilesViewModel,
     settingsViewModel: SettingsViewModel,
     onBackClick: () -> Unit,
@@ -46,17 +47,30 @@ fun ReaderScreen(
     val files by viewModel.files.collectAsStateWithLifecycle()
     val trackedFile = files.firstOrNull { it.uri == uri }
     var resolvedFile by remember(uri) { mutableStateOf<DoxFile?>(null) }
+    var resolveFailed by remember(uri) { mutableStateOf(false) }
+    var retryKey by remember(uri) { mutableStateOf(0) }
 
-    LaunchedEffect(uri, trackedFile) {
+    LaunchedEffect(uri, trackedFile, mimeHint, retryKey) {
         if (trackedFile == null && uri.isNotBlank()) {
-            resolvedFile = FileRepository(context).resolve(Uri.parse(uri))
+            resolveFailed = false
+            val found = FileRepository(context).resolve(Uri.parse(uri), fallbackMime = mimeHint)
+            resolvedFile = found
+            if (found == null) resolveFailed = true
         }
     }
 
     val file = trackedFile ?: resolvedFile
     if (file == null) {
         DoxScaffold(title = "Document", onBackClick = onBackClick, collapsing = false) {
-            ReaderLoadingBox("Loading document...", modifier = Modifier.height(360.dp))
+            if (resolveFailed) {
+                ReaderErrorBox(
+                    message = "This file format isn't supported or couldn't be opened.",
+                    onRetry = { retryKey++ },
+                    modifier = Modifier.height(360.dp),
+                )
+            } else {
+                ReaderLoadingBox("Loading document...", modifier = Modifier.height(360.dp))
+            }
         }
         return
     }
@@ -95,7 +109,18 @@ fun ReaderScreen(
             onBackClick = onBackClick,
         )
 
-        DocType.XLSX, DocType.PPTX -> OfficePlaceholderScreen(
+        DocType.XLSX -> XlsxReaderScreen(
+            uriString = file.uri,
+            fileName = file.name,
+            initialWriteMode = writeMode,
+            isFavourite = file.isFavourite,
+            onToggleFavourite = { viewModel.setFavourite(file, !file.isFavourite) },
+            settingsViewModel = settingsViewModel,
+            onSavedMetadataRefresh = { viewModel.refreshMetadata(file.uri) },
+            onBackClick = onBackClick,
+        )
+
+        DocType.PPTX -> OfficePlaceholderScreen(
             file = file,
             writeMode = writeMode,
             onBackClick = onBackClick,

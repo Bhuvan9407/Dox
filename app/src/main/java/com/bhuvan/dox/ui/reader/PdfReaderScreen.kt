@@ -64,6 +64,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -404,10 +405,23 @@ fun PdfReaderScreen(
 
     BackHandler(enabled = findVisible || hasUnsavedChanges) { handleBack() }
 
+    // Top bar hides while reading down the pages and returns when you scroll back up (like Google Docs)
+    val chrome = rememberChromeVisibility()
+    val chromeScrollConnection = remember(chrome, listState) {
+        chrome.nestedScrollConnection(
+            enabled = { !isEditing },
+            atTop = { !listState.canScrollBackward },
+        )
+    }
+    val topBarVisible = chrome.visible || findVisible || isLoading || loadError != null || isEditing
+
     Scaffold(
+        modifier = Modifier.nestedScroll(chromeScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
+            HideOnScrollTopBar(visible = topBarVisible, resizeLayout = true) {
             ReaderTopBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = fileName,
                 subtitle = buildString {
                     if (isSaving) append("Saving... · ")
@@ -464,6 +478,7 @@ fun PdfReaderScreen(
                     )
                 },
             )
+            }
         },
         bottomBar = {
             if (!isLoading && loadError == null && isEditing) {

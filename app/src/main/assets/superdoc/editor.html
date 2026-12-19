@@ -48,11 +48,11 @@
       min-height: 100vh;
       display: flex;
       justify-content: center;
-      padding: 8px 0 84px 0;
+      padding: calc(8px + var(--dox-top-inset, 0px)) 0 84px 0;
     }
 
     body.layout-web #editor-shell {
-      padding: 6px 8px 84px 8px;
+      padding: calc(6px + var(--dox-top-inset, 0px)) 8px 84px 8px;
       display: block;
     }
 
@@ -334,41 +334,171 @@
         return null;
       }
 
-      // Word line styles -> a list of stripes in reading order (top->bottom, left->right).
-      // { w: width in px, line: true for a drawn stripe / false for a gap, style: CSS line style }
-      function lineLayers(side) {
-        const u = Math.max(side.sz / 6, 1);              // the border's size, eighths of a point -> css px
-        const thin = Math.max(u / 3, 1);
-        const gap = { Small: Math.max(u / 3, 1), Medium: Math.max(u / 2, 1.5), Large: Math.max(u, 2) };
-        const L = function (w, style) { return { w: w, line: true, style: style || "solid" }; };
-        const G = function (w) { return { w: w, line: false }; };
-        const v = side.val;
-        let m = /^thinThick(Thin)?(Small|Medium|Large)Gap$/.exec(v);
-        if (m) {
-          const g = gap[m[2]];
-          return m[1] ? [L(thin), G(g), L(u), G(g), L(thin)] : [L(thin), G(g), L(u)];
-        }
-        m = /^thickThin(Small|Medium|Large)Gap$/.exec(v);
-        if (m) return [L(u), G(gap[m[1]]), L(thin)];
-        switch (v) {
-          case "single": return [L(u)];
-          case "thick": return [L(Math.max(u, 3))];
-          case "double": return [L(u), G(u), L(u)];
-          case "triple": return [L(u), G(u), L(u), G(u), L(u)];
-          case "dotted": return [L(Math.max(u, 2), "dotted")];
-          case "dashed": case "dashSmallGap": case "dotDash": case "dotDotDash": case "dashDotStroked":
-            return [L(Math.max(u, 2), "dashed")];
-          case "threeDEmboss": case "outset": return [L(Math.max(u, 3), "outset")];
-          case "threeDEngrave": case "inset": return [L(Math.max(u, 3), "inset")];
-          case "wave": case "doubleWave": return [L(u)];
-          default:
-            // Decorative art borders (apples, stars, ...) can't be reproduced: draw a plain frame.
-            return [L(Math.min(Math.max(u, 2), 4))];
-        }
-      }
+      /* ---- Word border styles ----------------------------------------------------------------
+       * Every style is described as a list of stripes from the OUTER edge inwards:
+       *   { kind: "solid" | "dash" | "wave" | "gap", w: depth in css px, ... }
+       * Widths come from measuring Word-compatible renders: for a border of size s points,
+       *   double = line s, gap s, line s      thick = 2 s
+       *   thin-thick (small gap)  = thick s, gap s/4, thin s/4
+       *   thin-thick (medium gap) = thick s, gap s/2, thin s/2
+       *   thin-thick (large gap)  = thick s/2, gap s, thin s/4
+       * ------------------------------------------------------------------------------------ */
+      const PT = 96 / 72; // points -> css px
+      const KNOWN_LINES = /^(single|thick|double|dotted|dashed|dotDash|dotDotDash|triple|thinThick(Thin)?(Small|Medium|Large)Gap|thickThin(Small|Medium|Large)Gap|wave|doubleWave|dashSmallGap|dashDotStroked|threeDEmboss|threeDEngrave|outset|inset)$/;
 
       function sideColor(side) {
         return /^[0-9a-f]{6}$/i.test(side.color) ? "#" + side.color : "#000000";
+      }
+
+      function lighten(hex, amount) {
+        const n = parseInt(hex.slice(1), 16);
+        const mix = function (c) { return Math.round(c + (255 - c) * amount); };
+        const r = mix((n >> 16) & 255), g = mix((n >> 8) & 255), b = mix(n & 255);
+        return "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+      }
+
+      // Decorative "art" borders can't be copied pixel for pixel, so each one is drawn as a row of
+      // a matching symbol (apples -> apples, stars -> stars...). Unknown names get a diamond ornament.
+      const ART_GLYPHS = [
+        [/apple/i, "\uD83C\uDF4E"], [/balloon/i, "\uD83C\uDF88"], [/bat/i, "\uD83E\uDD87"],
+        [/bird/i, "\uD83D\uDC26"], [/butterfl/i, "\uD83E\uDD8B"], [/cake|cupcake|muffin/i, "\uD83E\uDDC1"],
+        [/candy/i, "\uD83C\uDF6C"], [/christmas|holly/i, "\uD83C\uDF84"], [/clock/i, "\u23F0"],
+        [/compass/i, "\uD83E\uDDED"], [/confetti|party|streamer/i, "\uD83C\uDF89"], [/cup/i, "\u2615"],
+        [/earth/i, "\uD83C\uDF0D"], [/fish/i, "\uD83D\uDC1F"], [/insect|ladybug/i, "\uD83D\uDC1E"],
+        [/flower|daisies|pansy|rose|poinsettia/i, "\uD83C\uDF38"], [/gem/i, "\uD83D\uDC8E"],
+        [/gingerbread/i, "\uD83C\uDF6A"], [/heart/i, "\u2764\uFE0F"], [/house|cabin/i, "\uD83C\uDFE0"],
+        [/ice ?cream/i, "\uD83C\uDF66"], [/light ?bulb/i, "\uD83D\uDCA1"], [/lightning/i, "\u26A1"],
+        [/map ?pin|pushpin/i, "\uD83D\uDCCD"], [/maple/i, "\uD83C\uDF41"], [/moon/i, "\uD83C\uDF19"],
+        [/music/i, "\uD83C\uDFB5"], [/package/i, "\uD83D\uDCE6"], [/palm/i, "\uD83C\uDF34"],
+        [/paperclip/i, "\uD83D\uDCCE"], [/pencil/i, "\u270F\uFE0F"], [/people/i, "\uD83E\uDDD1"],
+        [/pumpkin/i, "\uD83C\uDF83"], [/ring/i, "\uD83D\uDC8D"], [/cat/i, "\uD83D\uDC31"],
+        [/skyrocket|rocket/i, "\uD83D\uDE80"], [/snowflake/i, "\u2744\uFE0F"], [/star/i, "\u2B50"],
+        [/sun/i, "\u2600\uFE0F"], [/tornado/i, "\uD83C\uDF2A\uFE0F"], [/vine/i, "\uD83C\uDF3F"],
+        [/champagne|glass/i, "\uD83E\uDD42"], [/film/i, "\uD83C\uDF9E\uFE0F"], [/firecracker/i, "\uD83E\uDDE8"],
+        [/egg/i, "\uD83E\uDD5A"], [/baby|rattle|pacifier/i, "\uD83E\uDDF8"], [/chain/i, "\uD83D\uDD17"],
+        [/checker/i, "\uD83C\uDFC1"], [/square|block/i, "\u25A0"], [/dot|circle|oval/i, "\u25CF"],
+        [/triangle|pyramid|sawtooth|shark/i, "\u25B2"], [/diamond/i, "\u25C6"], [/dash|line|stitch/i, "\u25AC"],
+      ];
+      function artGlyph(name) {
+        for (const pair of ART_GLYPHS) if (pair[0].test(name)) return pair[1];
+        return "\u25C6";
+      }
+
+      function lineLayers(side, name) {
+        const s = side.sz / 8;                                 // border size in points
+        const color = sideColor(side);
+        const flip = name === "bottom" || name === "right";    // right/bottom sides are mirrored
+        const px = function (pt) { return Math.max(pt * PT, 1); };
+        const solid = function (pt, c) { return { kind: "solid", w: px(pt), color: c || color }; };
+        const gap = function (pt) { return { kind: "gap", w: px(pt) }; };
+        const dash = function (pt, pattern, cap, widthMul) {
+          const w = px(pt);
+          return { kind: "dash", w: w * (widthMul || 1), stroke: w * (widthMul || 1), color: color,
+                   pattern: pattern.map(function (n) { return Math.max(n * w, 0.01); }).join(" "), cap: cap || "butt" };
+        };
+        const v = side.val;
+
+        const tm = /^(thinThickThin|thinThick|thickThin)(Small|Medium|Large)Gap$/.exec(v);
+        if (tm) {
+          const t = { Small: { thick: s, thin: Math.max(s / 4, 0.5), gap: Math.max(s / 4, 0.5) },
+                      Medium: { thick: s, thin: s / 2, gap: s / 2 },
+                      Large: { thick: s / 2, thin: s / 4, gap: s } }[tm[2]];
+          if (tm[1] === "thinThickThin") return [solid(t.thin), gap(t.gap), solid(t.thick), gap(t.gap), solid(t.thin)];
+          // Word draws "thin-thick" with the thick line on the outside for the top/left edges
+          const thickOutside = (tm[1] === "thinThick") !== flip;
+          return thickOutside ? [solid(t.thick), gap(t.gap), solid(t.thin)]
+                              : [solid(t.thin), gap(t.gap), solid(t.thick)];
+        }
+        switch (v) {
+          case "single": return [solid(s)];
+          case "thick": return [solid(s * 2)];
+          case "double": return [solid(s), gap(s), solid(s)];
+          case "triple": return [solid(s * 0.75), gap(s * 0.75), solid(s * 0.75), gap(s * 0.75), solid(s * 0.75)];
+          case "dotted": return [dash(s, [0.01, 2], "round")];
+          case "dashed": return [dash(s, [3, 2])];
+          case "dashSmallGap": return [dash(s, [4, 1])];
+          case "dotDash": return [dash(s, [3, 1.5, 1, 1.5])];
+          case "dotDotDash": return [dash(s, [1, 1.5, 1, 1.5, 3, 1.5])];
+          case "dashDotStroked": return [dash(s, [1.2, 0.6], "butt", 2)];
+          case "wave": return [{ kind: "wave", w: px(s) * 3, stroke: Math.max(px(s) * 0.7, 1), amp: px(s), color: color, phase: 0 }];
+          case "doubleWave": return [
+            { kind: "wave", w: px(s) * 3, stroke: Math.max(px(s) * 0.6, 1), amp: px(s), color: color, phase: 0 },
+            { kind: "wave", w: px(s) * 3, stroke: Math.max(px(s) * 0.6, 1), amp: px(s), color: color, phase: 0.5 },
+          ];
+          case "threeDEmboss": case "outset": {
+            const light = lighten(color, 0.65);
+            return flip ? [solid(s * 0.75, color), solid(s * 0.75, light)] : [solid(s * 0.75, light), solid(s * 0.75, color)];
+          }
+          case "threeDEngrave": case "inset": {
+            const light = lighten(color, 0.65);
+            return flip ? [solid(s * 0.75, light), solid(s * 0.75, color)] : [solid(s * 0.75, color), solid(s * 0.75, light)];
+          }
+        }
+        if (!KNOWN_LINES.test(v)) {
+          // Art border: size is in whole points (up to 31)
+          const size = Math.min(Math.max(side.sz, 6), 31) * PT;
+          return [{ kind: "art", w: size, glyph: artGlyph(v), color: color }];
+        }
+        return [solid(s)];
+      }
+
+      function svgEl(tag, attrs) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const key in attrs) node.setAttribute(key, attrs[key]);
+        return node;
+      }
+
+      // One stripe of one side, with mitred corners so the four sides join cleanly.
+      function drawStripe(svg, name, d0, d1, layer, box) {
+        const L = box.L, T = box.T, R = box.R, B = box.B;
+        const mid = (d0 + d1) / 2;
+        let pts, from, to;
+        if (name === "top") { pts = [[L + d0, T + d0], [R - d0, T + d0], [R - d1, T + d1], [L + d1, T + d1]]; from = [L + mid, T + mid]; to = [R - mid, T + mid]; }
+        if (name === "bottom") { pts = [[L + d0, B - d0], [R - d0, B - d0], [R - d1, B - d1], [L + d1, B - d1]]; from = [L + mid, B - mid]; to = [R - mid, B - mid]; }
+        if (name === "left") { pts = [[L + d0, T + d0], [L + d0, B - d0], [L + d1, B - d1], [L + d1, T + d1]]; from = [L + mid, T + mid]; to = [L + mid, B - mid]; }
+        if (name === "right") { pts = [[R - d0, T + d0], [R - d0, B - d0], [R - d1, B - d1], [R - d1, T + d1]]; from = [R - mid, T + mid]; to = [R - mid, B - mid]; }
+
+        if (layer.kind === "solid") {
+          svg.appendChild(svgEl("polygon", { points: pts.map(function (p) { return p[0] + "," + p[1]; }).join(" "), fill: layer.color }));
+        } else if (layer.kind === "dash") {
+          svg.appendChild(svgEl("line", {
+            x1: from[0], y1: from[1], x2: to[0], y2: to[1], stroke: layer.color, "stroke-width": layer.stroke,
+            "stroke-dasharray": layer.pattern, "stroke-linecap": layer.cap,
+          }));
+        } else if (layer.kind === "wave") {
+          const horizontal = name === "top" || name === "bottom";
+          const length = horizontal ? to[0] - from[0] : to[1] - from[1];
+          const wavelength = Math.max(layer.amp * 4, 4);
+          const half = wavelength / 2;
+          let d = "M" + from[0] + " " + from[1];
+          let sign = layer.phase ? -1 : 1;
+          for (let pos = 0; pos < length; pos += half) {
+            const step = Math.min(half, length - pos);
+            const cx = horizontal ? from[0] + pos + step / 2 : from[0] + sign * layer.amp * 2;
+            const cy = horizontal ? from[1] + sign * layer.amp * 2 : from[1] + pos + step / 2;
+            const ex = horizontal ? from[0] + pos + step : from[0];
+            const ey = horizontal ? from[1] : from[1] + pos + step;
+            d += " Q" + cx + " " + cy + " " + ex + " " + ey;
+            sign = -sign;
+          }
+          svg.appendChild(svgEl("path", { d: d, fill: "none", stroke: layer.color, "stroke-width": layer.stroke, "stroke-linejoin": "round" }));
+        } else if (layer.kind === "art") {
+          const horizontal = name === "top" || name === "bottom";
+          // leave the corner squares to the top/bottom rows
+          const a = horizontal ? from[0] - layer.w / 2 : from[1] + layer.w / 2;
+          const b = horizontal ? to[0] + layer.w / 2 : to[1] - layer.w / 2;
+          const count = Math.max(1, Math.floor((b - a) / layer.w));
+          const step = (b - a) / count;
+          for (let i = 0; i < count; i++) {
+            const c = a + step * (i + 0.5);
+            const text = svgEl("text", {
+              x: horizontal ? c : from[0], y: horizontal ? from[1] : c, "text-anchor": "middle",
+              "dominant-baseline": "central", "font-size": layer.w * 0.85, fill: layer.color,
+            });
+            text.textContent = layer.glyph;
+            svg.appendChild(text);
+          }
+        }
       }
 
       function applyPageBorders() {
@@ -422,13 +552,13 @@
           names.forEach(function (name) {
             const side = cfg.sides[name];
             if (!side) return;
-            layers[name] = lineLayers(side);
+            layers[name] = lineLayers(side, name);
             total[name] = layers[name].reduce(function (sum, l) { return sum + l.w; }, 0);
           });
           // Distance (px) from each page edge to the OUTER edge of that side's border.
           names.forEach(function (name) {
             const side = cfg.sides[name];
-            const space = side ? side.space * (96 / 72) : 0;
+            const space = side ? side.space * PT : 0;
             const bw = side ? total[name] : 0;
             if (cfg.offsetFrom === "text") {
               if (name === "top") edge.top = refTop - space - bw;
@@ -441,36 +571,18 @@
             edge[name] = Math.max(0, edge[name]);
           });
 
-          const box = document.createElement("div");
-          box.className = "dox-pgb";
-          box.setAttribute("data-sig", signature);
-          box.setAttribute("aria-hidden", "true");
-          box.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:1;";
-
+          const box = { L: edge.left, T: edge.top, R: w - edge.right, B: h - edge.bottom };
+          const svg = svgEl("svg", { width: w, height: h, viewBox: "0 0 " + w + " " + h, class: "dox-pgb", "aria-hidden": "true", "data-sig": signature });
+          svg.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:1;overflow:visible;";
           names.forEach(function (name) {
-            const side = cfg.sides[name];
-            if (!side) return;
-            const color = sideColor(side);
-            const horizontal = name === "top" || name === "bottom";
-            // first stripe's position, then step through the stripes in reading order
-            let pos = name === "top" ? edge.top
-              : name === "left" ? edge.left
-              : name === "bottom" ? h - edge.bottom - total.bottom
-              : w - edge.right - total.right;
+            if (!layers[name]) return;
+            let depth = 0;
             layers[name].forEach(function (layer) {
-              if (layer.line) {
-                const line = document.createElement("div");
-                line.style.cssText = horizontal
-                  ? "position:absolute;height:0;left:" + edge.left + "px;right:" + edge.right + "px;top:" + pos +
-                    "px;border-top:" + layer.w + "px " + layer.style + " " + color + ";"
-                  : "position:absolute;width:0;top:" + edge.top + "px;bottom:" + edge.bottom + "px;left:" + pos +
-                    "px;border-left:" + layer.w + "px " + layer.style + " " + color + ";";
-                box.appendChild(line);
-              }
-              pos += layer.w;
+              if (layer.kind !== "gap") drawStripe(svg, name, depth, depth + layer.w, layer, box);
+              depth += layer.w;
             });
           });
-          page.appendChild(box);
+          page.appendChild(svg);
         });
       }
 
@@ -612,6 +724,11 @@
           } catch (err) {
             if (bridge()) bridge().onError((err && err.message) ? err.message : String(err));
           }
+        },
+
+        // Blank space at the top of the page, so a floating top bar doesn't cover the first lines.
+        setTopInset: function (dp) {
+          document.documentElement.style.setProperty("--dox-top-inset", (Number(dp) || 0) + "px");
         },
 
         setMode: function (mode) {

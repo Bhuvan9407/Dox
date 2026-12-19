@@ -43,4 +43,5 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setDocxPrintLayout(enabled: Boolean) { viewModelScope.launch { repository.setDocxPrintLayout(enabled) } }
     fun setDocxDarkPaper(enabled: Boolean) { viewModelScope.launch { repository.setDocxDarkPaper(enabled) } }
     fun setDocxFontScalePercent(percent: Int) { viewModelScope.launch { repository.setDocxFontScalePercent(percent) } }
+    fun setXlsxDarkGrid(enabled: Boolean) { viewModelScope.launch { repository.setXlsxDarkGrid(enabled) } }
 }

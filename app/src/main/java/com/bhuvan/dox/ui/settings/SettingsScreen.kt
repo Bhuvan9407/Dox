@@ -246,6 +246,19 @@ fun SettingsScreen(
             }
         }
 
+        SectionHeader("Spreadsheets")
+        SettingsGroup {
+            item { shape ->
+                SwitchPreference(
+                    title = "Dark grid in dark mode",
+                    subtitle = "Darken default white cells while keeping explicit fills untouched",
+                    checked = settings.xlsxDarkGrid,
+                    onCheckedChange = viewModel::setXlsxDarkGrid,
+                    shape = shape,
+                )
+            }
+        }
+
         SectionHeader("Application & About")
         SettingsGroup {
             item { shape ->

@@ -59,10 +59,12 @@ fun ReaderTopBar(
     onSaveClick: (() -> Unit)? = null,
     extraActions: @Composable RowScope.() -> Unit = {},
     overflowMenuItems: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit = {},
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     TopAppBar(
+        windowInsets = windowInsets,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
             scrolledContainerColor = MaterialTheme.colorScheme.surfaceRowColor(),

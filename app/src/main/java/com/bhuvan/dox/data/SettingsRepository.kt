@@ -43,6 +43,8 @@ data class AppSettings(
     val docxPrintLayout: Boolean = true,
     val docxDarkPaper: Boolean = false,
     val docxFontScalePercent: Int = 100,
+    // Excel (.xlsx) files
+    val xlsxDarkGrid: Boolean = true,
 )
 
 class SettingsRepository(context: Context) {
@@ -77,6 +79,7 @@ class SettingsRepository(context: Context) {
             docxDarkPaper = prefs[DOCX_DARK_PAPER] ?: defaults.docxDarkPaper,
             docxFontScalePercent = (prefs[DOCX_FONT_SCALE_PERCENT] ?: defaults.docxFontScalePercent)
                 .coerceIn(75, 160),
+            xlsxDarkGrid = prefs[XLSX_DARK_GRID] ?: defaults.xlsxDarkGrid,
         )
     }
 
@@ -114,6 +117,7 @@ class SettingsRepository(context: Context) {
     suspend fun setDocxFontScalePercent(percent: Int) {
         store.edit { it[DOCX_FONT_SCALE_PERCENT] = percent.coerceIn(75, 160) }
     }
+    suspend fun setXlsxDarkGrid(enabled: Boolean) { store.edit { it[XLSX_DARK_GRID] = enabled } }
 
     private companion object {
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -136,5 +140,6 @@ class SettingsRepository(context: Context) {
         val DOCX_PRINT_LAYOUT = booleanPreferencesKey("docx_print_layout")
         val DOCX_DARK_PAPER = booleanPreferencesKey("docx_dark_paper")
         val DOCX_FONT_SCALE_PERCENT = intPreferencesKey("docx_font_scale_percent")
+        val XLSX_DARK_GRID = booleanPreferencesKey("xlsx_dark_grid")
     }
 }

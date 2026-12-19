@@ -4,6 +4,12 @@ package com.bhuvan.dox.ui.reader
 
 import android.annotation.SuppressLint
 import android.content.Context
+import kotlin.math.roundToInt
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Handler
@@ -390,10 +396,28 @@ fun DocxReaderScreen(
         Color.White
     }
 
+    // The editing toolbar replaces the reading top bar once the document has loaded.
+    val showEditBar = isEditing && !isLoading && loadError == null
+
+    // Reading mode: the top bar and the edit button slide away while you scroll down the document
+    // and come back when you scroll up (like Google Docs). Editing keeps everything on screen.
+    val chrome = rememberChromeVisibility()
+    val barVisible = chrome.visible || findVisible || isLoading || loadError != null || isEditing
+    var docScrollFraction by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isEditing) { chrome.show() }
+
+    // The reading top bar floats over the page instead of pushing it down, so the page needs
+    // blank space at its top (64dp, the bar's height) until you scroll past it.
+    LaunchedEffect(isLoading, showEditBar, htmlReady) {
+        if (!isLoading) {
+            evalJs("window.dox && window.dox.setTopInset(${if (showEditBar) 0 else 64});")
+        }
+    }
+
     Scaffold(
         containerColor = backdropColor,
         topBar = {
-            if (isEditing && !isLoading && loadError == null) {
+            if (showEditBar) {
                 GoogleDocsEditTopBar(
                     title = fileName,
                     hasUnsavedChanges = uiSnapshot.dirty,
@@ -434,97 +458,14 @@ fun DocxReaderScreen(
                     onSaveAs = { saveAsLauncher.launch(fileName) },
                     onShare = { DocumentIo.shareDocument(context, uri, DOCX_MIME, fileName) },
                 )
-            } else {
-                ReaderTopBar(
-                    title = fileName,
-                    subtitle = buildString {
-                        if (isSaving) append("Saving... · ")
-                        else if (uiSnapshot.dirty) append("Unsaved · ")
-                        append("${uiSnapshot.pageCount} ${if (uiSnapshot.pageCount == 1) "page" else "pages"}")
-                    },
-                    onBackClick = ::handleBack,
-                    isFavourite = isFavourite,
-                    onToggleFavourite = onToggleFavourite,
-                    isEditing = false,
-                    canEdit = false,
-                    hasUnsavedChanges = uiSnapshot.dirty,
-                    isSaving = isSaving,
-                    onSaveClick = { performSave() },
-                    overflowMenuItems = { dismiss ->
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                            text = { Text("Edit document") },
-                            onClick = { dismiss(); isEditing = true },
-                        )
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                            text = { Text(if (findVisible) "Hide find bar" else "Find in file") },
-                            onClick = {
-                                dismiss()
-                                findVisible = !findVisible
-                                if (!findVisible) evalJs("window.dox && window.dox.searchClear();")
-                            },
-                        )
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Toc, contentDescription = null) },
-                            text = { Text("Document outline") },
-                            onClick = {
-                                dismiss()
-                                evalJs("window.dox && window.dox.requestOutline();")
-                            },
-                        )
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.Analytics, contentDescription = null) },
-                            text = { Text("Word count") },
-                            onClick = {
-                                dismiss()
-                                evalJs("window.dox && window.dox.requestWordCount();")
-                            },
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
-                            text = { Text("Print layout") },
-                            trailingIcon = {
-                                if (printLayout) Icon(Icons.Filled.Check, contentDescription = null)
-                            },
-                            onClick = {
-                                dismiss()
-                                val next = !printLayout
-                                printLayout = next
-                                settingsViewModel.setDocxPrintLayout(next)
-                            },
-                        )
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.Contrast, contentDescription = null) },
-                            text = { Text(if (darkPaper) "View in light theme" else "View in dark theme") },
-                            onClick = {
-                                dismiss()
-                                val next = !darkPaper
-                                darkPaper = next
-                                settingsViewModel.setDocxDarkPaper(next)
-                            },
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.SaveAs, contentDescription = null) },
-                            text = { Text("Save a copy") },
-                            onClick = { dismiss(); saveAsLauncher.launch(fileName) },
-                        )
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                            text = { Text("Share") },
-                            onClick = {
-                                dismiss()
-                                DocumentIo.shareDocument(context, uri, DOCX_MIME, fileName)
-                            },
-                        )
-                    },
-                )
             }
         },
         floatingActionButton = {
-            if (!isLoading && loadError == null && !isEditing) {
+            AnimatedVisibility(
+                visible = !isLoading && loadError == null && !isEditing && barVisible,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+            ) {
                 FloatingActionButton(
                     onClick = { isEditing = true },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -607,47 +548,17 @@ fun DocxReaderScreen(
             }
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(bottom = padding.calculateBottomPadding()),
         ) {
-            FindInFileBar(
-                visible = findVisible,
-                query = findQuery,
-                onQueryChange = { q ->
-                    findQuery = q
-                    evalJs("window.dox && window.dox.searchFind(${JSONObject.quote(q)}, $caseSensitive);")
-                },
-                currentMatchIndex = searchActiveIndex,
-                totalMatches = searchTotal,
-                caseSensitive = caseSensitive,
-                onToggleCaseSensitive = {
-                    val next = !caseSensitive
-                    caseSensitive = next
-                    evalJs("window.dox && window.dox.searchFind(${JSONObject.quote(findQuery)}, $next);")
-                },
-                onPrevMatch = { evalJs("window.dox && window.dox.searchPrev();") },
-                onNextMatch = { evalJs("window.dox && window.dox.searchNext();") },
-                onClose = {
-                    findVisible = false
-                    evalJs("window.dox && window.dox.searchClear();")
-                },
-                allowReplace = isEditing,
-                replaceQuery = replaceQuery,
-                onReplaceQueryChange = { replaceQuery = it },
-                onReplaceCurrent = {
-                    evalJs("window.dox && window.dox.searchReplace(${JSONObject.quote(replaceQuery)});")
-                },
-                onReplaceAll = {
-                    evalJs("window.dox && window.dox.searchReplaceAll(${JSONObject.quote(replaceQuery)});")
-                },
-            )
-
+            // Layer 1: the document. It starts under the status bar (or the edit toolbar) and
+            // never changes size when the top bar hides, so the page doesn't re-layout.
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .padding(top = padding.calculateTopPadding()),
             ) {
                 if (loadError != null) {
                     ReaderErrorBox(
@@ -738,15 +649,166 @@ fun DocxReaderScreen(
                                 },
                             ).also { webView ->
                                 webViewRef.value = webView
+                                webView.setOnScrollChangeListener { v, _, scrollY, _, oldScrollY ->
+                                    chrome.onScroll(
+                                        dy = (scrollY - oldScrollY).toFloat(),
+                                        atTop = scrollY < 12,
+                                    )
+                                    (v as? DoxWebView)?.let { docScrollFraction = it.scrollFraction() }
+                                }
                                 webView.loadUrl("https://$ASSET_HOST/assets/superdoc/editor.html")
                             }
                         },
                     )
 
+                    if (!isEditing && uiSnapshot.pageCount > 1) {
+                        val pageNow = ((docScrollFraction * (uiSnapshot.pageCount - 1)).roundToInt() + 1)
+                            .coerceIn(1, uiSnapshot.pageCount)
+                        ReaderArrowScroller(
+                            fraction = docScrollFraction,
+                            label = "$pageNow / ${uiSnapshot.pageCount}",
+                            onScrub = { f -> (webViewRef.value as? DoxWebView)?.scrubTo(f) },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(top = 76.dp, bottom = 104.dp, end = 4.dp),
+                        )
+                    }
+
                     if (isLoading) {
                         ReaderLoadingBox("Rendering $fileName...")
                     }
                 }
+            }
+
+            // Layer 2: floating chrome. The reading top bar and the find bar sit over the page.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = if (showEditBar) padding.calculateTopPadding() else 0.dp),
+            ) {
+                if (!showEditBar) {
+                    HideOnScrollTopBar(visible = barVisible, resizeLayout = false) {
+                    ReaderTopBar(
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        title = fileName,
+                        subtitle = buildString {
+                            if (isSaving) append("Saving... · ")
+                            else if (uiSnapshot.dirty) append("Unsaved · ")
+                            append("${uiSnapshot.pageCount} ${if (uiSnapshot.pageCount == 1) "page" else "pages"}")
+                        },
+                        onBackClick = ::handleBack,
+                        isFavourite = isFavourite,
+                        onToggleFavourite = onToggleFavourite,
+                        isEditing = false,
+                        canEdit = false,
+                        hasUnsavedChanges = uiSnapshot.dirty,
+                        isSaving = isSaving,
+                        onSaveClick = { performSave() },
+                        overflowMenuItems = { dismiss ->
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                text = { Text("Edit document") },
+                                onClick = { dismiss(); isEditing = true },
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                text = { Text(if (findVisible) "Hide find bar" else "Find in file") },
+                                onClick = {
+                                    dismiss()
+                                    findVisible = !findVisible
+                                    if (!findVisible) evalJs("window.dox && window.dox.searchClear();")
+                                },
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Toc, contentDescription = null) },
+                                text = { Text("Document outline") },
+                                onClick = {
+                                    dismiss()
+                                    evalJs("window.dox && window.dox.requestOutline();")
+                                },
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Analytics, contentDescription = null) },
+                                text = { Text("Word count") },
+                                onClick = {
+                                    dismiss()
+                                    evalJs("window.dox && window.dox.requestWordCount();")
+                                },
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                                text = { Text("Print layout") },
+                                trailingIcon = {
+                                    if (printLayout) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    dismiss()
+                                    val next = !printLayout
+                                    printLayout = next
+                                    settingsViewModel.setDocxPrintLayout(next)
+                                },
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Contrast, contentDescription = null) },
+                                text = { Text(if (darkPaper) "View in light theme" else "View in dark theme") },
+                                onClick = {
+                                    dismiss()
+                                    val next = !darkPaper
+                                    darkPaper = next
+                                    settingsViewModel.setDocxDarkPaper(next)
+                                },
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.SaveAs, contentDescription = null) },
+                                text = { Text("Save a copy") },
+                                onClick = { dismiss(); saveAsLauncher.launch(fileName) },
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                                text = { Text("Share") },
+                                onClick = {
+                                    dismiss()
+                                    DocumentIo.shareDocument(context, uri, DOCX_MIME, fileName)
+                                },
+                            )
+                        },
+                    )
+                    }
+                }
+            FindInFileBar(
+                visible = findVisible,
+                query = findQuery,
+                onQueryChange = { q ->
+                    findQuery = q
+                    evalJs("window.dox && window.dox.searchFind(${JSONObject.quote(q)}, $caseSensitive);")
+                },
+                currentMatchIndex = searchActiveIndex,
+                totalMatches = searchTotal,
+                caseSensitive = caseSensitive,
+                onToggleCaseSensitive = {
+                    val next = !caseSensitive
+                    caseSensitive = next
+                    evalJs("window.dox && window.dox.searchFind(${JSONObject.quote(findQuery)}, $next);")
+                },
+                onPrevMatch = { evalJs("window.dox && window.dox.searchPrev();") },
+                onNextMatch = { evalJs("window.dox && window.dox.searchNext();") },
+                onClose = {
+                    findVisible = false
+                    evalJs("window.dox && window.dox.searchClear();")
+                },
+                allowReplace = isEditing,
+                replaceQuery = replaceQuery,
+                onReplaceQueryChange = { replaceQuery = it },
+                onReplaceCurrent = {
+                    evalJs("window.dox && window.dox.searchReplace(${JSONObject.quote(replaceQuery)});")
+                },
+                onReplaceAll = {
+                    evalJs("window.dox && window.dox.searchReplaceAll(${JSONObject.quote(replaceQuery)});")
+                },
+            )
             }
         }
     }
@@ -973,7 +1035,7 @@ private fun createSuperDocWebView(
         fun onExportError(reqId: Int, err: String) = onExportError(reqId, err)
     }
 
-    return WebView(context).apply {
+    return DoxWebView(context).apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1046,5 +1108,16 @@ private fun createSuperDocWebView(
                 return null
             }
         }
+    }
+}
+
+/** WebView that can report and set how far through the page you are (for the page scroller). */
+private class DoxWebView(context: Context) : WebView(context) {
+    private fun maxScroll(): Int = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(1)
+
+    fun scrollFraction(): Float = (scrollY.toFloat() / maxScroll()).coerceIn(0f, 1f)
+
+    fun scrubTo(fraction: Float) {
+        scrollTo(scrollX, (fraction.coerceIn(0f, 1f) * maxScroll()).roundToInt())
     }
 }

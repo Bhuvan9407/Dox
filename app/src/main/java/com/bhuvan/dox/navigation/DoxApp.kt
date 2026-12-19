@@ -56,14 +56,23 @@ object Routes {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun DoxApp() {
+fun DoxApp(
+    externalUri: Uri? = null,
+    externalMime: String? = null,
+    onExitApp: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val startDestination = remember(externalUri) {
+        if (externalUri != null) Routes.reader(externalUri.toString(), write = false) else Routes.HOME
+    }
 
     // One shared instance for the whole app (the Activity owns it).
     val updatesViewModel: UpdatesViewModel = viewModel()
     val launchPrompt by updatesViewModel.launchPrompt.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { updatesViewModel.checkOnLaunch() }
+    LaunchedEffect(externalUri) {
+        if (externalUri == null) updatesViewModel.checkOnLaunch()
+    }
 
     // Recent + favourite files, shared by Home, Recent files and the reader.
     val filesViewModel: FilesViewModel = viewModel()
@@ -79,7 +88,7 @@ fun DoxApp() {
     Surface(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
-            startDestination = Routes.HOME,
+            startDestination = startDestination,
             // Exact transition from Metrolist's NavigationTransition: both entering and exiting
             // screens scale smoothly between 0.96f and 1.00f with fastSpatialSpec + fastEffectsSpec.
             enterTransition = { scaleIn(spatialSpec, initialScale = 0.96f) + fadeIn(effectsSpec) },
@@ -113,9 +122,14 @@ fun DoxApp() {
                 ReaderScreen(
                     uri = entry.arguments?.getString("uri").orEmpty(),
                     writeMode = entry.arguments?.getBoolean("write") ?: false,
+                    mimeHint = externalMime,
                     viewModel = filesViewModel,
                     settingsViewModel = settingsViewModel,
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = {
+                        if (externalUri != null || !navController.popBackStack()) {
+                            onExitApp()
+                        }
+                    },
                 )
             }
             composable(Routes.SETTINGS) {

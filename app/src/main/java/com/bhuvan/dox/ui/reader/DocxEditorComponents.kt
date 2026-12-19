@@ -795,7 +795,7 @@ private fun ParagraphFormatTabContent(
 }
 
 @Composable
-private fun DocsFormatToggleButton(
+internal fun DocsFormatToggleButton(
     checked: Boolean,
     onClick: () -> Unit,
     icon: ImageVector,
@@ -815,7 +815,7 @@ private fun DocsFormatToggleButton(
 }
 
 @Composable
-private fun ColorBarIconButton(
+internal fun ColorBarIconButton(
     icon: ImageVector,
     indicatorColor: Color,
     contentDescription: String,
@@ -843,7 +843,7 @@ private fun ColorBarIconButton(
 }
 
 @Composable
-private fun ColorSwatchCircle(
+internal fun ColorSwatchCircle(
     argb: Int?,
     autoColor: Color,
     isNone: Boolean,

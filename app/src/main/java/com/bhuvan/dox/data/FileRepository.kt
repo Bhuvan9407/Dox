@@ -78,7 +78,9 @@ class FileRepository(context: Context) {
     }
 
     /** Queries current metadata for [uri] without altering recents/favourites. */
-    suspend fun resolve(uri: Uri): DoxFile? = withContext(Dispatchers.IO) { readFile(uri) }
+    suspend fun resolve(uri: Uri, fallbackMime: String? = null): DoxFile? = withContext(Dispatchers.IO) {
+        readFile(uri, fallbackMime)
+    }
 
     /** Renames the real file. Returns false if the storage provider refuses. */
     suspend fun rename(uri: String, newFullName: String): Boolean = withContext(Dispatchers.IO) {
@@ -103,21 +105,48 @@ class FileRepository(context: Context) {
 
     /* ---------------------------------------------------------------- */
 
-    private fun readFile(uri: Uri): DoxFile? = try {
-        appContext.contentResolver.query(uri, null, null, null, null)?.use { c ->
-            if (!c.moveToFirst()) return@use null
-            val name = c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }
-                ?.let { c.getString(it) } ?: return@use null
-            val size = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }
-                ?.let { if (c.isNull(it)) 0L else c.getLong(it) } ?: 0L
-            val modified = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                .takeIf { it >= 0 }?.let { if (c.isNull(it)) 0L else c.getLong(it) } ?: 0L
-            val type = DocType.detect(name, appContext.contentResolver.getType(uri))
-                ?: return@use null
-            DoxFile(uri.toString(), name, type, size, modified)
+    private fun readFile(uri: Uri, fallbackMime: String? = null): DoxFile? {
+        val resolverMime = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+        val effectiveMime = resolverMime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+            ?: fallbackMime?.takeIf { it.isNotBlank() }
+            ?: resolverMime
+
+        if (uri.scheme == "file") {
+            val path = uri.path ?: return null
+            val f = java.io.File(path)
+            val name = f.name.takeIf { it.isNotBlank() } ?: return null
+            val type = DocType.detect(name, effectiveMime) ?: return null
+            val size = if (f.exists()) f.length() else 0L
+            val modified = if (f.exists()) f.lastModified() else 0L
+            return DoxFile(uri.toString(), name, type, size, modified)
         }
-    } catch (e: Exception) {
-        null
+
+        val queried = try {
+            appContext.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                val name = c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }
+                    ?.let { if (c.isNull(it)) null else c.getString(it) }
+                val size = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }
+                    ?.let { if (c.isNull(it)) 0L else c.getLong(it) } ?: 0L
+                val modified = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    .takeIf { it >= 0 }?.let { if (c.isNull(it)) 0L else c.getLong(it) } ?: 0L
+                Triple(name, size, modified)
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        val name = queried?.first?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: return null
+        val type = DocType.detect(name, effectiveMime) ?: return null
+        return DoxFile(
+            uri = uri.toString(),
+            name = name,
+            type = type,
+            size = queried?.second ?: 0L,
+            lastModified = queried?.third ?: 0L,
+        )
     }
 
     /** Keeps permission to the file after the app restarts (write first, read as fallback). */

@@ -13,11 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,10 +67,32 @@ fun HomeScreen(
         }
     }
     // CreateDocument bakes the mime type into the launcher, so one launcher per type.
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val createLaunchers = DocType.entries.associateWith { type ->
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type.mime)) { created ->
-            if (created != null) viewModel.open(created) { uri ->
-                if (uri == null) toast("Couldn't create the file") else onOpenReader(uri, true)
+            if (created != null) {
+                if (type == DocType.XLSX) {
+                    scope.launch {
+                        val tmp = java.io.File(context.cacheDir, "blank_${System.currentTimeMillis()}.xlsx")
+                        val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { com.bhuvan.dox.ui.reader.XlsxWriter.createBlankXlsx(tmp) }
+                        }
+                        val ok = written.isSuccess &&
+                            com.bhuvan.dox.ui.reader.DocumentIo.copyFileToUri(context, tmp, created).isSuccess
+                        tmp.delete()
+                        if (ok) {
+                            viewModel.open(created) { uri ->
+                                if (uri == null) toast("Couldn't create the file") else onOpenReader(uri, true)
+                            }
+                        } else {
+                            toast("Couldn't initialize spreadsheet")
+                        }
+                    }
+                } else {
+                    viewModel.open(created) { uri ->
+                        if (uri == null) toast("Couldn't create the file") else onOpenReader(uri, true)
+                    }
+                }
             }
         }
     }
@@ -120,7 +144,7 @@ fun HomeScreen(
                     )
                     Box(Modifier.weight(1f)) {
                         ActionCard(
-                            icon = Icons.Filled.NoteAdd,
+                            icon = Icons.AutoMirrored.Filled.NoteAdd,
                             title = "Create a document",
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
