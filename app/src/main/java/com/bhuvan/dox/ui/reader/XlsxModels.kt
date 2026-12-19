@@ -442,21 +442,6 @@ sealed class XlsxOpenException(message: String, cause: Throwable? = null) : Exce
 
 /** Maps Excel font family names to Dox's bundled metric-compatible TTF files under `assets/fonts/`. */
 object XlsxFontMapper {
-    fun assetFileName(excelFont: String, bold: Boolean, italic: Boolean): String {
-        val base = when (excelFont.trim().lowercase()) {
-            "calibri", "calibri light", "aptos", "aptos narrow", "aptos display", "carlito" -> "Carlito"
-            "cambria", "georgia", "caladea" -> "Caladea"
-            "arial narrow", "liberation sans narrow" -> "LiberationSansNarrow"
-            "times new roman", "times", "garamond", "palatino", "liberation serif" -> "LiberationSerif"
-            "courier new", "courier", "consolas", "lucida console", "liberation mono" -> "LiberationMono"
-            else -> "LiberationSans" // Arial, Helvetica, Segoe UI, Verdana, Tahoma, Roboto, fallback
-        }
-        val suffix = when {
-            bold && italic -> "BoldItalic"
-            bold -> "Bold"
-            italic -> "Italic"
-            else -> "Regular"
-        }
-        return "$base-$suffix.ttf"
-    }
+    fun assetFileName(excelFont: String, bold: Boolean, italic: Boolean): String =
+        OfficeFonts.assetFileName(excelFont, bold, italic)
 }

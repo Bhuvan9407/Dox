@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -230,18 +231,9 @@ fun PdfReaderScreen(
 
     val hasUnsavedChanges = annotations.isNotEmpty() || hasStructuralChanges
 
-    // Range of pages currently visible on screen (e.g., 1..1 or 2..3)
-    val visiblePageRange by remember {
-        derivedStateOf {
-            val indices = listState.layoutInfo.visibleItemsInfo
-                .map { it.index }
-                .filter { it in pages.indices }
-            if (indices.isEmpty()) {
-                if (pages.isEmpty()) null else 0..0
-            } else {
-                indices.first()..indices.last()
-            }
-        }
+    // Range of pages where >= 50% of the page height is visible on screen
+    val visiblePageRange by remember(pages.size) {
+        derivedStateOf { visibleHalfOrMoreRange(listState.layoutInfo, pages.size) }
     }
     val currentVisiblePage = visiblePageRange?.first ?: 0
 
@@ -559,8 +551,8 @@ fun PdfReaderScreen(
                     ) {
                         val viewportWidth = maxWidth
                         val viewportWidthPx = with(density) { viewportWidth.toPx() }
-                        val horizontalPaddingPx = with(density) { 24.dp.toPx() }
-                        val spacingPx = with(density) { 12.dp.toPx() }
+                        val horizontalPaddingPx = with(density) { 10.dp.toPx() }
+                        val spacingPx = with(density) { 5.dp.toPx() }
 
                         fun computeScrollForAnchor(
                             anchorIdx: Int,
@@ -591,7 +583,7 @@ fun PdfReaderScreen(
                         }
 
                         val contentWidth = viewportWidth * zoomScale
-                        val pageCardWidth = ((viewportWidth - 24.dp) * zoomScale).coerceAtLeast(120.dp)
+                        val pageCardWidth = ((viewportWidth - 10.dp) * zoomScale).coerceAtLeast(120.dp)
                         val maxPanX = (viewportWidthPx * (zoomScale - 1f)).coerceAtLeast(0f)
                         val clampedPanX = panX.coerceIn(0f, maxPanX)
 
@@ -711,8 +703,8 @@ fun PdfReaderScreen(
                             LazyColumn(
                                 state = listState,
                                 userScrollEnabled = scrollEnabled && !isPinching,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .wrapContentWidth(align = Alignment.Start, unbounded = true)
@@ -871,11 +863,13 @@ fun PdfReaderScreen(
 
                         // Right-edge draggable arrow scroller (when scrolling is active and >1 page)
                         if (pages.size > 1 && scrollEnabled) {
-                            PdfArrowScroller(
-                                listState = listState,
-                                pageCount = pages.size,
-                                visiblePageRange = visiblePageRange,
-                                spacingPx = spacingPx,
+                            val scrollFraction by remember(pages.size, spacingPx) {
+                                derivedStateOf { lazyListScrollFraction(listState, pages.size, spacingPx) }
+                            }
+                            ReaderArrowScroller(
+                                fraction = scrollFraction,
+                                label = formatCompactRangeLabel(visiblePageRange, pages.size, scrollFraction),
+                                onScrub = { f -> listState.scrubToFraction(f, pages.size, spacingPx) },
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
                                     .fillMaxHeight()
@@ -1137,146 +1131,6 @@ fun PdfReaderScreen(
 }
 
 @Composable
-private fun PdfArrowScroller(
-    listState: LazyListState,
-    pageCount: Int,
-    visiblePageRange: IntRange?,
-    spacingPx: Float,
-    modifier: Modifier = Modifier,
-) {
-    var trackHeightPx by remember { mutableIntStateOf(0) }
-    var isDragging by remember { mutableStateOf(false) }
-
-    val scrollFraction by remember(pageCount, spacingPx) {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            if (pageCount <= 1 || info.visibleItemsInfo.isEmpty()) {
-                0f
-            } else if (!listState.canScrollForward) {
-                1f
-            } else if (!listState.canScrollBackward) {
-                0f
-            } else {
-                val first = info.visibleItemsInfo.first()
-                val avgItemSize = info.visibleItemsInfo.sumOf { it.size }.toFloat() / info.visibleItemsInfo.size
-                val itemSpan = (avgItemSize + spacingPx).coerceAtLeast(1f)
-                val totalContentHeight = info.beforeContentPadding +
-                    pageCount * avgItemSize +
-                    (pageCount - 1) * spacingPx +
-                    info.afterContentPadding
-                val maxScrollPx = (totalContentHeight - info.viewportSize.height).coerceAtLeast(1f)
-                val firstOffsetFromContentTop = first.offset - info.viewportStartOffset - info.beforeContentPadding
-                val scrolledPx = (first.index * itemSpan - firstOffsetFromContentTop).coerceAtLeast(0f)
-                (scrolledPx / maxScrollPx).coerceIn(0f, 1f)
-            }
-        }
-    }
-
-    fun scrubToFraction(f: Float) {
-        val info = listState.layoutInfo
-        if (pageCount <= 1 || info.visibleItemsInfo.isEmpty()) return
-        val avgItemSize = info.visibleItemsInfo.sumOf { it.size }.toFloat() / info.visibleItemsInfo.size
-        val itemSpan = (avgItemSize + spacingPx).coerceAtLeast(1f)
-        val totalContentHeight = info.beforeContentPadding +
-            pageCount * avgItemSize +
-            (pageCount - 1) * spacingPx +
-            info.afterContentPadding
-        val maxScrollPx = (totalContentHeight - info.viewportSize.height).coerceAtLeast(1f)
-        val targetScrolledPx = f.coerceIn(0f, 1f) * maxScrollPx
-        val idx = (targetScrolledPx / itemSpan).toInt().coerceIn(0, pageCount - 1)
-        val offset = (targetScrolledPx - idx * itemSpan).roundToInt().coerceAtLeast(0)
-        listState.requestScrollToItem(idx, offset)
-    }
-
-    val rangeLabel = remember(visiblePageRange, pageCount, scrollFraction) {
-        val r = visiblePageRange
-        when {
-            r == null -> "${((scrollFraction * (pageCount - 1)).roundToInt() + 1).coerceIn(1, pageCount)}"
-            r.first == r.last -> "${r.first + 1}"
-            else -> "${r.first + 1}–${r.last + 1}"
-        }
-    }
-
-    val thumbSizePx = with(LocalDensity.current) { 44.dp.toPx() }
-    val usableTrackPx = (trackHeightPx - thumbSizePx).coerceAtLeast(1f)
-    val thumbOffsetY = (scrollFraction * usableTrackPx).roundToInt()
-
-    Box(
-        modifier = modifier
-            .width(44.dp)
-            .onSizeChanged { trackHeightPx = it.height }
-            .pointerInput(pageCount, trackHeightPx, spacingPx) {
-                if (trackHeightPx <= 0 || pageCount <= 1) return@pointerInput
-                detectVerticalDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        val f = ((offset.y - thumbSizePx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                        scrubToFraction(f)
-                    },
-                    onVerticalDrag = { change, _ ->
-                        change.consume()
-                        val f = ((change.position.y - thumbSizePx / 2f) / usableTrackPx).coerceIn(0f, 1f)
-                        scrubToFraction(f)
-                    },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
-                )
-            },
-    ) {
-        AnimatedVisibility(
-            visible = isDragging,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset { IntOffset(x = -130, y = thumbOffsetY) },
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shadowElevation = 4.dp,
-            ) {
-                Text(
-                    text = rangeLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        Surface(
-            shape = CircleShape,
-            color = if (isDragging) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surfaceRowColor().copy(alpha = 0.94f)
-            },
-            contentColor = if (isDragging) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            tonalElevation = 4.dp,
-            shadowElevation = 3.dp,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset { IntOffset(x = 0, y = thumbOffsetY) }
-                .size(width = 32.dp, height = 44.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Filled.UnfoldMore,
-                    contentDescription = "Scroll pages",
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun PdfPageCard(
     page: PdfPageMeta,
     pageWidth: androidx.compose.ui.unit.Dp,
@@ -1330,8 +1184,8 @@ private fun PdfPageCard(
     val editableOutlineWidthPx = with(density) { 1.5.dp.toPx() }
 
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        shadowElevation = 3.dp,
+        shape = RoundedCornerShape(4.dp),
+        shadowElevation = 1.dp,
         color = Color.White,
         modifier = Modifier
             .width(pageWidth)

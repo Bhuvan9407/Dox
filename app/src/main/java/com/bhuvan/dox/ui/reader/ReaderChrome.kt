@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -45,8 +48,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bhuvan.dox.ui.theme.surfaceRowColor
 import kotlin.math.roundToInt
 
@@ -154,8 +159,99 @@ fun HideOnScrollTopBar(
 }
 
 /**
- * Draggable handle on the right edge, same look as the PDF reader's page scroller.
- * [fraction] is how far through the document you are (0..1); [onScrub] is called while dragging.
+ * Returns the range of item indices in a [LazyListLayoutInfo] where at least 50% of the item's
+ * height is visible inside the viewport. If no item reaches 50% (e.g. heavily zoomed single page),
+ * falls back to the single item with the largest visible height.
+ */
+fun visibleHalfOrMoreRange(layoutInfo: LazyListLayoutInfo, totalCount: Int): IntRange? {
+    if (totalCount <= 0) return null
+    val visible = layoutInfo.visibleItemsInfo.filter { it.index in 0 until totalCount }
+    if (visible.isEmpty()) return 0..0
+
+    val vpStart = layoutInfo.viewportStartOffset
+    val vpEnd = layoutInfo.viewportEndOffset
+    val halfOrMore = ArrayList<Int>(visible.size)
+    var bestIdx = visible.first().index
+    var bestPx = -1
+
+    for (item in visible) {
+        val top = maxOf(item.offset, vpStart)
+        val bottom = minOf(item.offset + item.size, vpEnd)
+        val visPx = (bottom - top).coerceAtLeast(0)
+        if (visPx > bestPx) {
+            bestPx = visPx
+            bestIdx = item.index
+        }
+        val ratio = if (item.size > 0) visPx.toFloat() / item.size.toFloat() else 0f
+        if (ratio >= 0.5f) {
+            halfOrMore.add(item.index)
+        }
+    }
+    return if (halfOrMore.isNotEmpty()) {
+        halfOrMore.first()..halfOrMore.last()
+    } else {
+        bestIdx..bestIdx
+    }
+}
+
+/** Compact single-line page number or range for the arrow scroller bubble (e.g. `"2"` or `"2–3"`). */
+fun formatCompactRangeLabel(range: IntRange?, totalCount: Int, fallbackFraction: Float = 0f): String {
+    if (totalCount <= 0) return ""
+    val r = range ?: run {
+        val idx = ((fallbackFraction.coerceIn(0f, 1f) * (totalCount - 1)).roundToInt()).coerceIn(0, totalCount - 1)
+        idx..idx
+    }
+    return if (r.first == r.last) "${r.first + 1}" else "${r.first + 1}–${r.last + 1}"
+}
+
+/** Smooth continuous pixel-based scroll progress (0..1) for a [LazyListState]. */
+fun lazyListScrollFraction(
+    listState: LazyListState,
+    itemCount: Int,
+    spacingPx: Float,
+): Float {
+    val info = listState.layoutInfo
+    if (itemCount <= 1 || info.visibleItemsInfo.isEmpty()) return 0f
+    if (!listState.canScrollForward) return 1f
+    if (!listState.canScrollBackward) return 0f
+
+    val first = info.visibleItemsInfo.first()
+    val avgItemSize = info.visibleItemsInfo.sumOf { it.size }.toFloat() / info.visibleItemsInfo.size
+    val itemSpan = (avgItemSize + spacingPx).coerceAtLeast(1f)
+    val totalContentHeight = info.beforeContentPadding +
+        itemCount * avgItemSize +
+        (itemCount - 1) * spacingPx +
+        info.afterContentPadding
+    val maxScrollPx = (totalContentHeight - info.viewportSize.height).coerceAtLeast(1f)
+    val firstOffsetFromContentTop = first.offset - info.viewportStartOffset - info.beforeContentPadding
+    val scrolledPx = (first.index * itemSpan - firstOffsetFromContentTop).coerceAtLeast(0f)
+    return (scrolledPx / maxScrollPx).coerceIn(0f, 1f)
+}
+
+/** Jumps a [LazyListState] smoothly to a continuous pixel-based scroll progress (0..1). */
+fun LazyListState.scrubToFraction(
+    fraction: Float,
+    itemCount: Int,
+    spacingPx: Float,
+) {
+    val info = layoutInfo
+    if (itemCount <= 1 || info.visibleItemsInfo.isEmpty()) return
+    val avgItemSize = info.visibleItemsInfo.sumOf { it.size }.toFloat() / info.visibleItemsInfo.size
+    val itemSpan = (avgItemSize + spacingPx).coerceAtLeast(1f)
+    val totalContentHeight = info.beforeContentPadding +
+        itemCount * avgItemSize +
+        (itemCount - 1) * spacingPx +
+        info.afterContentPadding
+    val maxScrollPx = (totalContentHeight - info.viewportSize.height).coerceAtLeast(1f)
+    val targetScrolledPx = fraction.coerceIn(0f, 1f) * maxScrollPx
+    val idx = (targetScrolledPx / itemSpan).toInt().coerceIn(0, itemCount - 1)
+    val offset = (targetScrolledPx - idx * itemSpan).roundToInt().coerceAtLeast(0)
+    requestScrollToItem(idx, offset)
+}
+
+/**
+ * Draggable handle on the right edge shared across all readers (PDF, PPTX, DOCX).
+ * [fraction] is how far through the document you are (0..1); [onScrub] is called smoothly while dragging.
  */
 @Composable
 fun ReaderArrowScroller(
@@ -166,12 +262,14 @@ fun ReaderArrowScroller(
 ) {
     var trackHeightPx by remember { mutableIntStateOf(0) }
     var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
 
     val density = LocalDensity.current
-    val thumbSizePx = with(density) { 44.dp.toPx() }
-    val usableTrackPx = (trackHeightPx - thumbSizePx).coerceAtLeast(1f)
-    val thumbOffsetY = (fraction.coerceIn(0f, 1f) * usableTrackPx).roundToInt()
-    val bubbleOffsetX = with(density) { -52.dp.roundToPx() }
+    val thumbHeightPx = with(density) { 42.dp.toPx() }
+    val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+    val displayedFraction = (dragFraction ?: fraction).coerceIn(0f, 1f)
+    val thumbOffsetY = (displayedFraction * usableTrackPx).roundToInt()
+    val bubbleOffsetX = with(density) { -42.dp.roundToPx() }
 
     Box(
         modifier = modifier
@@ -182,36 +280,50 @@ fun ReaderArrowScroller(
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        onScrub(((offset.y - thumbSizePx / 2f) / usableTrackPx).coerceIn(0f, 1f))
+                        val f = ((offset.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                        dragFraction = f
+                        onScrub(f)
                     },
                     onVerticalDrag = { change, _ ->
                         change.consume()
-                        onScrub(((change.position.y - thumbSizePx / 2f) / usableTrackPx).coerceIn(0f, 1f))
+                        val f = ((change.position.y - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+                        dragFraction = f
+                        onScrub(f)
                     },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
+                    onDragEnd = {
+                        isDragging = false
+                        dragFraction = null
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        dragFraction = null
+                    },
                 )
             },
     ) {
         AnimatedVisibility(
-            visible = isDragging,
+            visible = isDragging && label.isNotEmpty(),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset { IntOffset(x = bubbleOffsetX, y = thumbOffsetY) },
+                .wrapContentWidth(align = Alignment.End, unbounded = true)
+                .offset { IntOffset(x = bubbleOffsetX, y = thumbOffsetY + with(density) { 5.dp.roundToPx() }) },
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shadowElevation = 4.dp,
+                shadowElevation = 3.dp,
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 14.sp),
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Visible,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
         }
@@ -233,13 +345,13 @@ fun ReaderArrowScroller(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset { IntOffset(x = 0, y = thumbOffsetY) }
-                .size(width = 32.dp, height = 44.dp),
+                .size(width = 30.dp, height = 42.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Filled.UnfoldMore,
                     contentDescription = "Scroll pages",
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

@@ -71,11 +71,18 @@ fun HomeScreen(
     val createLaunchers = DocType.entries.associateWith { type ->
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type.mime)) { created ->
             if (created != null) {
-                if (type == DocType.XLSX) {
+                if (type == DocType.XLSX || type == DocType.PPTX) {
                     scope.launch {
-                        val tmp = java.io.File(context.cacheDir, "blank_${System.currentTimeMillis()}.xlsx")
+                        val ext = if (type == DocType.XLSX) "xlsx" else "pptx"
+                        val tmp = java.io.File(context.cacheDir, "blank_${System.currentTimeMillis()}.$ext")
                         val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { com.bhuvan.dox.ui.reader.XlsxWriter.createBlankXlsx(tmp) }
+                            runCatching {
+                                if (type == DocType.XLSX) {
+                                    com.bhuvan.dox.ui.reader.XlsxWriter.createBlankXlsx(tmp)
+                                } else {
+                                    com.bhuvan.dox.ui.reader.PptxXml.createBlankPptx(tmp)
+                                }
+                            }
                         }
                         val ok = written.isSuccess &&
                             com.bhuvan.dox.ui.reader.DocumentIo.copyFileToUri(context, tmp, created).isSuccess
@@ -85,7 +92,7 @@ fun HomeScreen(
                                 if (uri == null) toast("Couldn't create the file") else onOpenReader(uri, true)
                             }
                         } else {
-                            toast("Couldn't initialize spreadsheet")
+                            toast(if (type == DocType.XLSX) "Couldn't initialize spreadsheet" else "Couldn't initialize presentation")
                         }
                     }
                 } else {
