@@ -84,7 +84,18 @@ fun ReaderScreen(
             onBackClick = onBackClick,
         )
 
-        DocType.DOCX, DocType.XLSX, DocType.PPTX -> OfficePlaceholderScreen(
+        DocType.DOCX -> DocxReaderScreen(
+            uriString = file.uri,
+            fileName = file.name,
+            initialWriteMode = writeMode,
+            isFavourite = file.isFavourite,
+            onToggleFavourite = { viewModel.setFavourite(file, !file.isFavourite) },
+            settingsViewModel = settingsViewModel,
+            onSavedMetadataRefresh = { viewModel.refreshMetadata(file.uri) },
+            onBackClick = onBackClick,
+        )
+
+        DocType.XLSX, DocType.PPTX -> OfficePlaceholderScreen(
             file = file,
             writeMode = writeMode,
             onBackClick = onBackClick,

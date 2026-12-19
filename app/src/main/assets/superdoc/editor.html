@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=4.0, user-scalable=yes"
+  />
+  <title>Dox Word Viewer</title>
+  <script>
+    window.SUPERDOC_ENGINE_CDN_BASE_URL = "https://appassets.androidplatform.net/assets/superdoc/engine";
+  </script>
+  <link rel="stylesheet" href="https://appassets.androidplatform.net/assets/superdoc/superdoc.min.css" />
+  <link rel="stylesheet" href="https://appassets.androidplatform.net/assets/superdoc/engine/dist-cdn/style.css" />
+  <script src="https://appassets.androidplatform.net/assets/superdoc/fonts/dist/superdoc-fonts.min.js"></script>
+  <script src="https://appassets.androidplatform.net/assets/superdoc/superdoc.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background-color: #f0f2f5;
+      overflow-x: auto;
+      overflow-y: auto;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body.layout-web {
+      background-color: #ffffff;
+    }
+
+    body.dox-dark-paper {
+      background-color: #121316;
+    }
+
+    body.dox-dark-paper.layout-web {
+      background-color: #1e1f22;
+    }
+
+    #editor-shell {
+      width: 100%;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 8px 0 84px 0;
+    }
+
+    body.layout-web #editor-shell {
+      padding: 6px 8px 84px 8px;
+      display: block;
+    }
+
+    #editor {
+      width: 100%;
+      min-height: 100%;
+    }
+
+    /* Dark-paper night reading/editing filter while preserving media colors */
+    body.dox-dark-paper #editor {
+      filter: invert(0.88) hue-rotate(180deg);
+    }
+
+    body.dox-dark-paper #editor img,
+    body.dox-dark-paper #editor svg,
+    body.dox-dark-paper #editor canvas {
+      filter: invert(1) hue-rotate(180deg);
+    }
+
+    /* Crisp page edge & border rendering */
+    .superdoc-container, .superdoc-wrapper {
+      background: transparent !important;
+    }
+
+    .superdoc-page {
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+      background-color: #ffffff;
+    }
+
+    /* Reading: draw headers/footers exactly like the printed page. The engine fades them to 55%
+       (like Word does while you edit the body), and shows a text cursor even in read-only mode. */
+    body:not(.dox-editing) .superdoc-page-header,
+    body:not(.dox-editing) .superdoc-page-footer { opacity: 1 !important; }
+    body:not(.dox-editing) .ts-caret { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="editor-shell">
+    <div id="editor"></div>
+  </div>
+
+  <script>
+    (function () {
+      let instance = null;
+      let currentConfig = {
+        fileName: "Document.docx",
+        isEmpty: false,
+        mode: "viewing",
+        layout: "print",
+        darkPaper: false,
+        textScale: 100,
+      };
+      let dirty = false;
+      let armedForDirty = false;
+      let pageCount = 1;
+      let stateTimer = null;
+      let unsubs = [];
+
+      function bridge() {
+        return window.AndroidBridge || null;
+      }
+
+      function applyBodyClasses() {
+        document.body.classList.toggle("layout-web", currentConfig.layout === "web");
+        document.body.classList.toggle("dox-dark-paper", !!currentConfig.darkPaper);
+        document.body.classList.toggle("dox-editing", currentConfig.mode === "editing");
+      }
+
+      function readCmd(id) {
+        try {
+          const cmd = instance && instance.ui && instance.ui.commands && instance.ui.commands.get(id);
+          return cmd ? cmd.getState() : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function emitState() {
+        if (!instance || !bridge()) return;
+        try {
+          const undoState = readCmd("undo");
+          const redoState = readCmd("redo");
+          const boldState = readCmd("bold");
+          const italicState = readCmd("italic");
+          const underlineState = readCmd("underline");
+          const strikeState = readCmd("strikethrough");
+          const bulletState = readCmd("bullet-list");
+          const numberedState = readCmd("numbered-list");
+          const alignState = readCmd("text-align");
+          const fontSizeState = readCmd("font-size");
+          const rowAddState = readCmd("table-add-row-after");
+          let styleId = "Normal";
+          try {
+            const activePara = instance.ui?.styles?.getActiveParagraphStyle?.();
+            if (activePara && activePara.styleId) styleId = String(activePara.styleId);
+          } catch (_) {}
+
+          const payload = {
+            mode: currentConfig.mode,
+            layout: currentConfig.layout,
+            dirty: dirty,
+            canUndo: !!(undoState && undoState.enabled),
+            canRedo: !!(redoState && redoState.enabled),
+            bold: !!(boldState && boldState.active),
+            italic: !!(italicState && italicState.active),
+            underline: !!(underlineState && underlineState.active),
+            strikethrough: !!(strikeState && strikeState.active),
+            bulletList: !!(bulletState && bulletState.active),
+            numberedList: !!(numberedState && numberedState.active),
+            textAlign: (alignState && alignState.value) || "left",
+            fontSize: (fontSizeState && typeof fontSizeState.value === "number") ? fontSizeState.value : null,
+            styleId: styleId,
+            inTable: !!(rowAddState && rowAddState.enabled),
+            pageCount: pageCount,
+          };
+          bridge().onStateChanged(JSON.stringify(payload));
+        } catch (_) {}
+      }
+
+      function scheduleEmitState() {
+        if (stateTimer) clearTimeout(stateTimer);
+        stateTimer = setTimeout(emitState, 40);
+      }
+
+      function clearSubscriptions() {
+        stopPageBorders();
+        for (const fn of unsubs) {
+          try { fn(); } catch (_) {}
+        }
+        unsubs = [];
+      }
+
+      async function buildSourceFile(overrideBlob) {
+        const sd = window.SuperDoc;
+        const mime = sd.DOCX;
+        if (overrideBlob) {
+          return new File([overrideBlob], currentConfig.fileName, { type: mime });
+        }
+        if (currentConfig.isEmpty && sd.BlankDOCX) {
+          const resp = await fetch(sd.BlankDOCX);
+          const blob = await resp.blob();
+          return new File([blob], currentConfig.fileName, { type: mime });
+        }
+        const resp = await fetch("https://appassets.androidplatform.net/__doc__/current.docx", {
+          cache: "no-store",
+        });
+        if (!resp.ok) {
+          throw new Error("HTTP " + resp.status + " loading document");
+        }
+        const blob = await resp.blob();
+        if (blob.size === 0 && sd.BlankDOCX) {
+          const blankResp = await fetch(sd.BlankDOCX);
+          const blankBlob = await blankResp.blob();
+          return new File([blankBlob], currentConfig.fileName, { type: mime });
+        }
+        return new File([blob], currentConfig.fileName, { type: mime });
+      }
+
+
+      /* ------------------------------------------------------------------ *
+       *  Page borders
+       *  SuperDoc only draws page borders that are "single" style, measured
+       *  from the page edge, with a hex color. Word's defaults are often
+       *  different (measured from text, color "auto", double, art...), so we
+       *  read <w:pgBorders> ourselves and draw the frame on every page.
+       * ------------------------------------------------------------------ */
+      const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+      let borderObserver = null;
+      let borderConfig = null;
+      let borderRaf = 0;
+
+      async function readZipEntry(buffer, wanted) {
+        const u8 = new Uint8Array(buffer);
+        const dv = new DataView(buffer);
+        let eocd = -1;
+        for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+          if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+        }
+        if (eocd < 0) return null;
+        const count = dv.getUint16(eocd + 10, true);
+        let p = dv.getUint32(eocd + 16, true);
+        const decoder = new TextDecoder();
+        for (let n = 0; n < count; n++) {
+          if (dv.getUint32(p, true) !== 0x02014b50) break;
+          const method = dv.getUint16(p + 10, true);
+          const csize = dv.getUint32(p + 20, true);
+          const nameLen = dv.getUint16(p + 28, true);
+          const extraLen = dv.getUint16(p + 30, true);
+          const commentLen = dv.getUint16(p + 32, true);
+          const localOffset = dv.getUint32(p + 42, true);
+          const name = decoder.decode(u8.subarray(p + 46, p + 46 + nameLen));
+          if (name === wanted) {
+            const localNameLen = dv.getUint16(localOffset + 26, true);
+            const localExtraLen = dv.getUint16(localOffset + 28, true);
+            const start = localOffset + 30 + localNameLen + localExtraLen;
+            const data = u8.subarray(start, start + csize);
+            if (method === 0) return data;
+            if (method === 8 && typeof DecompressionStream === "function") {
+              const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+              return new Uint8Array(await new Response(stream).arrayBuffer());
+            }
+            return null;
+          }
+          p += 46 + nameLen + extraLen + commentLen;
+        }
+        return null;
+      }
+
+      function attr(el, name) {
+        if (!el) return null;
+        const v = el.getAttributeNS(W_NS, name);
+        return v !== null && v !== "" ? v : el.getAttribute("w:" + name);
+      }
+
+      function firstChild(el, local) {
+        for (const c of el.children) if (c.localName === local) return c;
+        return null;
+      }
+
+      function parseSide(el) {
+        if (!el) return null;
+        const val = attr(el, "val");
+        if (!val || val === "nil" || val === "none") return null;
+        return {
+          val: val,
+          sz: Number(attr(el, "sz")) || 4,
+          space: Number(attr(el, "space")) || 0,
+          color: attr(el, "color") || "auto",
+        };
+      }
+
+      async function loadPageBorders(file) {
+        try {
+          const buffer = await file.arrayBuffer();
+          const bytes = await readZipEntry(buffer, "word/document.xml");
+          if (!bytes) return null;
+          const xml = new DOMParser().parseFromString(new TextDecoder().decode(bytes), "application/xml");
+          // Word's "Surround header / Surround footer" options live in settings.xml.
+          let surroundHeader = true, surroundFooter = true;
+          try {
+            const settingsBytes = await readZipEntry(buffer, "word/settings.xml");
+            if (settingsBytes) {
+              const text = new TextDecoder().decode(settingsBytes);
+              const flag = function (name) {
+                const m = text.match(new RegExp("<w:" + name + "(?:\\s+w:val=\"([^\"]*)\")?\\s*/?>"));
+                return !!m && m[1] !== "0" && m[1] !== "false" && m[1] !== "off";
+              };
+              surroundHeader = !flag("bordersDoNotSurroundHeader");
+              surroundFooter = !flag("bordersDoNotSurroundFooter");
+            }
+          } catch (_) {}
+          const sections = xml.getElementsByTagNameNS(W_NS, "sectPr");
+          for (const sect of sections) {
+            const pg = firstChild(sect, "pgBorders");
+            if (!pg) continue;
+            const mar = firstChild(sect, "pgMar");
+            const sides = {
+              top: parseSide(firstChild(pg, "top")),
+              left: parseSide(firstChild(pg, "left")),
+              bottom: parseSide(firstChild(pg, "bottom")),
+              right: parseSide(firstChild(pg, "right")),
+            };
+            if (!sides.top && !sides.left && !sides.bottom && !sides.right) continue;
+            const twip = function (n, fallback) {
+              const v = Number(attr(mar, n));
+              return (isFinite(v) && mar && attr(mar, n) !== null ? v : fallback) / 15; // twips -> css px
+            };
+            return {
+              // When the attribute is missing Word measures from the text, not from the page edge.
+              offsetFrom: attr(pg, "offsetFrom") === "page" ? "page" : "text",
+              surroundHeader: surroundHeader,
+              surroundFooter: surroundFooter,
+              display: attr(pg, "display") || "allPages",
+              sides: sides,
+              margin: { top: twip("top", 1440), right: twip("right", 1440), bottom: twip("bottom", 1440), left: twip("left", 1440) },
+            };
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      // Word line styles -> a list of stripes in reading order (top->bottom, left->right).
+      // { w: width in px, line: true for a drawn stripe / false for a gap, style: CSS line style }
+      function lineLayers(side) {
+        const u = Math.max(side.sz / 6, 1);              // the border's size, eighths of a point -> css px
+        const thin = Math.max(u / 3, 1);
+        const gap = { Small: Math.max(u / 3, 1), Medium: Math.max(u / 2, 1.5), Large: Math.max(u, 2) };
+        const L = function (w, style) { return { w: w, line: true, style: style || "solid" }; };
+        const G = function (w) { return { w: w, line: false }; };
+        const v = side.val;
+        let m = /^thinThick(Thin)?(Small|Medium|Large)Gap$/.exec(v);
+        if (m) {
+          const g = gap[m[2]];
+          return m[1] ? [L(thin), G(g), L(u), G(g), L(thin)] : [L(thin), G(g), L(u)];
+        }
+        m = /^thickThin(Small|Medium|Large)Gap$/.exec(v);
+        if (m) return [L(u), G(gap[m[1]]), L(thin)];
+        switch (v) {
+          case "single": return [L(u)];
+          case "thick": return [L(Math.max(u, 3))];
+          case "double": return [L(u), G(u), L(u)];
+          case "triple": return [L(u), G(u), L(u), G(u), L(u)];
+          case "dotted": return [L(Math.max(u, 2), "dotted")];
+          case "dashed": case "dashSmallGap": case "dotDash": case "dotDotDash": case "dashDotStroked":
+            return [L(Math.max(u, 2), "dashed")];
+          case "threeDEmboss": case "outset": return [L(Math.max(u, 3), "outset")];
+          case "threeDEngrave": case "inset": return [L(Math.max(u, 3), "inset")];
+          case "wave": case "doubleWave": return [L(u)];
+          default:
+            // Decorative art borders (apples, stars, ...) can't be reproduced: draw a plain frame.
+            return [L(Math.min(Math.max(u, 2), 4))];
+        }
+      }
+
+      function sideColor(side) {
+        return /^[0-9a-f]{6}$/i.test(side.color) ? "#" + side.color : "#000000";
+      }
+
+      function applyPageBorders() {
+        borderRaf = 0;
+        const cfg = borderConfig;
+        if (!cfg) return;
+        const pages = document.querySelectorAll("#editor .superdoc-page");
+        pages.forEach(function (page, i) {
+          const index = Number(page.getAttribute("data-page-index"));
+          const pageIndex = isFinite(index) ? index : i;
+          const show = cfg.display === "firstPage" ? pageIndex === 0
+            : cfg.display === "notFirstPage" ? pageIndex > 0 : true;
+
+          // Hide the engine's own (limited) border so it is never drawn twice.
+          for (const child of page.children) {
+            if (!child.classList.contains("dox-pgb") && !child.className &&
+                child.style && child.style.position === "absolute" &&
+                child.style.pointerEvents === "none" && child.style.borderStyle) {
+              child.style.display = "none";
+            }
+          }
+
+          const w = page.offsetWidth, h = page.offsetHeight;
+
+          // Where the header and footer bands actually are on this page (px from the page edge).
+          const band = function (cls) {
+            const el = page.querySelector(":scope > ." + cls);
+            if (!el) return null;
+            const top = parseFloat(el.style.top), height = parseFloat(el.style.height);
+            return isFinite(top) && isFinite(height) && height > 1 ? { top: top, bottom: top + height } : null;
+          };
+          const hdr = band("superdoc-page-header");
+          const ftr = band("superdoc-page-footer");
+          const m = cfg.margin;
+          // "Text" area: a tall header/footer pushes the body text away from the page margins.
+          const bodyTop = hdr ? Math.max(m.top, hdr.bottom) : m.top;
+          const bodyBottom = ftr ? Math.min(h - m.bottom, ftr.top) : h - m.bottom;
+          const refTop = cfg.surroundHeader && hdr ? hdr.top : bodyTop;
+          const refBottom = cfg.surroundFooter && ftr ? ftr.bottom : bodyBottom;
+          const refLeft = m.left, refRight = w - m.right;
+
+          const signature = [w, h, show, refTop, refBottom].map(function (n) { return Math.round(n); }).join(":");
+          let overlay = null;
+          for (const child of page.children) if (child.classList.contains("dox-pgb")) overlay = child;
+          if (overlay && overlay.getAttribute("data-sig") === signature) return;
+          if (overlay) overlay.remove();
+          if (!show || !w || !h) return;
+
+          const names = ["top", "left", "bottom", "right"];
+          const layers = {}, total = {}, edge = {};
+          names.forEach(function (name) {
+            const side = cfg.sides[name];
+            if (!side) return;
+            layers[name] = lineLayers(side);
+            total[name] = layers[name].reduce(function (sum, l) { return sum + l.w; }, 0);
+          });
+          // Distance (px) from each page edge to the OUTER edge of that side's border.
+          names.forEach(function (name) {
+            const side = cfg.sides[name];
+            const space = side ? side.space * (96 / 72) : 0;
+            const bw = side ? total[name] : 0;
+            if (cfg.offsetFrom === "text") {
+              if (name === "top") edge.top = refTop - space - bw;
+              if (name === "left") edge.left = refLeft - space - bw;
+              if (name === "bottom") edge.bottom = h - refBottom - space - bw;
+              if (name === "right") edge.right = w - refRight - space - bw;
+            } else {
+              edge[name] = side ? space : 0;
+            }
+            edge[name] = Math.max(0, edge[name]);
+          });
+
+          const box = document.createElement("div");
+          box.className = "dox-pgb";
+          box.setAttribute("data-sig", signature);
+          box.setAttribute("aria-hidden", "true");
+          box.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:1;";
+
+          names.forEach(function (name) {
+            const side = cfg.sides[name];
+            if (!side) return;
+            const color = sideColor(side);
+            const horizontal = name === "top" || name === "bottom";
+            // first stripe's position, then step through the stripes in reading order
+            let pos = name === "top" ? edge.top
+              : name === "left" ? edge.left
+              : name === "bottom" ? h - edge.bottom - total.bottom
+              : w - edge.right - total.right;
+            layers[name].forEach(function (layer) {
+              if (layer.line) {
+                const line = document.createElement("div");
+                line.style.cssText = horizontal
+                  ? "position:absolute;height:0;left:" + edge.left + "px;right:" + edge.right + "px;top:" + pos +
+                    "px;border-top:" + layer.w + "px " + layer.style + " " + color + ";"
+                  : "position:absolute;width:0;top:" + edge.top + "px;bottom:" + edge.bottom + "px;left:" + pos +
+                    "px;border-left:" + layer.w + "px " + layer.style + " " + color + ";";
+                box.appendChild(line);
+              }
+              pos += layer.w;
+            });
+          });
+          page.appendChild(box);
+        });
+      }
+
+      function schedulePageBorders() {
+        if (borderRaf) return;
+        borderRaf = requestAnimationFrame(applyPageBorders);
+      }
+
+      function stopPageBorders() {
+        if (borderObserver) { borderObserver.disconnect(); borderObserver = null; }
+        borderConfig = null;
+      }
+
+      async function startPageBorders(file) {
+        stopPageBorders();
+        borderConfig = await loadPageBorders(file);
+        if (!borderConfig) return;
+        const host = document.getElementById("editor");
+        borderObserver = new MutationObserver(schedulePageBorders);
+        borderObserver.observe(host, { childList: true, subtree: true });
+        schedulePageBorders();
+      }
+
+      async function mountSuperDoc(overrideBlob) {
+        clearSubscriptions();
+        if (instance) {
+          try { instance.destroy(); } catch (_) {}
+          instance = null;
+        }
+        const host = document.getElementById("editor");
+        host.innerHTML = "";
+        applyBodyClasses();
+
+        const file = await buildSourceFile(overrideBlob);
+        startPageBorders(file); // draws page borders the engine skips (see above)
+        const sd = window.SuperDoc;
+        const SuperDocCtor = typeof sd === "function" ? sd : (sd && (sd.SuperDoc || sd.default));
+        if (typeof SuperDocCtor !== "function") {
+          throw new Error("SuperDoc constructor unavailable");
+        }
+        const isPrint = currentConfig.layout !== "web";
+        armedForDirty = false;
+
+        instance = new SuperDocCtor({
+          selector: "#editor",
+          document: file,
+          documentMode: currentConfig.mode,
+          fonts: (window.SuperDocFonts && window.SuperDocFonts.superdocFonts) ? window.SuperDocFonts.superdocFonts : undefined,
+          telemetry: { enabled: false },
+          ui: false,
+          rulers: false,
+          disableContextMenu: false,
+          pagination: true,
+          viewOptions: {
+            layout: isPrint ? "print" : "web",
+          },
+          zoom: isPrint
+            ? { mode: "fit-width", fitWidth: { minZoom: 25, maxZoom: 250, padding: 10 } }
+            : { mode: "manual", initial: currentConfig.textScale || 100 },
+          onReady: function () {
+            try {
+              if (currentConfig.layout !== "web") {
+                instance.setZoomMode("fit-width");
+              } else if (currentConfig.textScale) {
+                instance.setZoom(currentConfig.textScale);
+              }
+            } catch (_) {}
+
+            try {
+              const stopSearch = instance.ui.search.observe(function (snap) {
+                if (!bridge()) return;
+                bridge().onSearchChanged(JSON.stringify({
+                  total: snap.total || 0,
+                  activeIndex: typeof snap.activeIndex === "number" ? snap.activeIndex : 0,
+                  canReplace: !!snap.canReplace,
+                  canReplaceAll: !!snap.canReplaceAll,
+                }));
+              });
+              if (typeof stopSearch === "function") unsubs.push(stopSearch);
+            } catch (_) {}
+
+            try {
+              const stopSel = instance.ui.selection.observe(function () {
+                scheduleEmitState();
+              });
+              if (typeof stopSel === "function") unsubs.push(stopSel);
+            } catch (_) {}
+
+            try {
+              const stopHist = instance.ui.history.observe(function () {
+                scheduleEmitState();
+              });
+              if (typeof stopHist === "function") unsubs.push(stopHist);
+            } catch (_) {}
+
+            setTimeout(function () {
+              armedForDirty = true;
+              scheduleEmitState();
+              if (bridge()) bridge().onReady();
+            }, 350);
+          },
+          onEditorUpdate: function () {
+            if (armedForDirty) {
+              dirty = true;
+            }
+            scheduleEmitState();
+          },
+          onPaginationUpdate: function (payload) {
+            if (payload && typeof payload.totalPages === "number") {
+              pageCount = Math.max(1, payload.totalPages);
+              scheduleEmitState();
+            }
+          },
+          onContentError: function (payload) {
+            const msg = (payload && payload.error && payload.error.message)
+              ? payload.error.message
+              : "Unable to render Word document.";
+            if (bridge()) bridge().onError(String(msg));
+          },
+        });
+
+        instance.on("history-change", function () {
+          if (armedForDirty) dirty = true;
+          scheduleEmitState();
+        });
+        instance.on("exception", function (payload) {
+          if (payload && payload.diagnosticCode === "PARSE_ERROR" && bridge()) {
+            bridge().onError(payload.message || "Failed to parse Word file.");
+          }
+        });
+      }
+
+      window.dox = {
+        init: async function (cfg) {
+          try {
+            currentConfig = Object.assign({}, currentConfig, cfg || {});
+            dirty = false;
+            await mountSuperDoc(null);
+          } catch (err) {
+            if (bridge()) bridge().onError((err && err.message) ? err.message : String(err));
+          }
+        },
+
+        setMode: function (mode) {
+          currentConfig.mode = mode === "editing" ? "editing" : "viewing";
+          applyBodyClasses();
+          if (instance) {
+            try {
+              instance.setDocumentMode(currentConfig.mode);
+              if (currentConfig.mode === "editing") {
+                instance.focus({ preventScroll: true });
+              }
+            } catch (_) {}
+          }
+          scheduleEmitState();
+        },
+
+        setLayout: async function (layout) {
+          const next = layout === "web" ? "web" : "print";
+          if (currentConfig.layout === next) return;
+          currentConfig.layout = next;
+          if (!instance) {
+            applyBodyClasses();
+            return;
+          }
+          try {
+            const wasDirty = dirty;
+            const blob = await instance.export({ exportType: ["docx"], triggerDownload: false });
+            dirty = wasDirty;
+            await mountSuperDoc(blob);
+          } catch (err) {
+            if (bridge()) bridge().onError((err && err.message) ? err.message : String(err));
+          }
+        },
+
+        setDarkPaper: function (enabled) {
+          currentConfig.darkPaper = !!enabled;
+          applyBodyClasses();
+        },
+
+        setTextScale: function (percent) {
+          currentConfig.textScale = Number(percent) || 100;
+          if (instance && currentConfig.layout === "web") {
+            try { instance.setZoom(currentConfig.textScale); } catch (_) {}
+          }
+        },
+
+        exec: function (cmdId, argJson) {
+          if (!instance || !instance.ui || !instance.ui.commands) return;
+          try {
+            const cmd = instance.ui.commands.get(cmdId);
+            if (!cmd) return;
+            const arg = argJson ? JSON.parse(argJson) : undefined;
+            if (arg !== undefined) {
+              cmd.execute(arg);
+            } else {
+              cmd.execute();
+            }
+            scheduleEmitState();
+          } catch (e) {}
+        },
+
+        insertImageBase64: function (base64, mimeType) {
+          if (!instance || !instance.ui || !instance.ui.commands) return;
+          try {
+            const dataUrl = "data:" + (mimeType || "image/png") + ";base64," + base64;
+            const cmd = instance.ui.commands.get("image");
+            if (cmd) cmd.execute({ src: dataUrl });
+          } catch (e) {}
+        },
+
+        markSaved: function () {
+          dirty = false;
+          scheduleEmitState();
+        },
+
+        searchFind: function (query, caseSensitive) {
+          if (!instance || !instance.ui || !instance.ui.search) return;
+          try {
+            if (!query) {
+              instance.ui.search.clear();
+              return;
+            }
+            instance.ui.search.open();
+            instance.ui.search.find(query, { caseSensitive: !!caseSensitive });
+          } catch (_) {}
+        },
+
+        searchNext: function () {
+          try { instance?.ui?.search?.next(); } catch (_) {}
+        },
+
+        searchPrev: function () {
+          try { instance?.ui?.search?.previous(); } catch (_) {}
+        },
+
+        searchClear: function () {
+          try { instance?.ui?.search?.clear(); instance?.ui?.search?.close(); } catch (_) {}
+        },
+
+        searchReplace: async function (replacement) {
+          try { await instance?.ui?.search?.replace(replacement); } catch (_) {}
+        },
+
+        searchReplaceAll: async function (replacement) {
+          try { await instance?.ui?.search?.replaceAll(replacement); } catch (_) {}
+        },
+
+        requestWordCount: async function () {
+          if (!bridge()) return;
+          try {
+            let text = "";
+            const doc = instance?.activeEditor?.doc;
+            if (doc && typeof doc.getText === "function") {
+              try {
+                const res = await doc.getText({ story: { kind: "story", storyType: "body" } });
+                text = typeof res === "string" ? res : (res?.text || "");
+              } catch (_) {}
+            }
+            if (!text) {
+              const container = document.getElementById("editor");
+              text = container ? (container.innerText || "") : "";
+            }
+            const trimmed = text.trim();
+            const words = trimmed ? trimmed.split(/\s+/).length : 0;
+            const chars = text.length;
+            const charsNoSpaces = text.replace(/\s+/g, "").length;
+            const paras = text ? text.split(/\r?\n/).filter(Boolean).length : 0;
+            bridge().onWordCount(JSON.stringify({
+              words,
+              characters: chars,
+              charactersNoSpaces: charsNoSpaces,
+              paragraphs: paras,
+              sections: pageCount,
+            }));
+          } catch (_) {
+            bridge().onWordCount(JSON.stringify({
+              words: 0, characters: 0, charactersNoSpaces: 0, paragraphs: 0, sections: pageCount,
+            }));
+          }
+        },
+
+        requestOutline: function () {
+          if (!bridge()) return;
+          try {
+            const out = [];
+            const root = document.getElementById("editor");
+            if (root) {
+              const nodes = root.querySelectorAll("h1,h2,h3,h4,[data-style-id]");
+              nodes.forEach(function (el, idx) {
+                const styleAttr = (el.getAttribute("data-style-id") || el.tagName || "").toLowerCase();
+                const isHeading = /^(h1|h2|h3|h4|title|subtitle|heading)/.test(styleAttr);
+                if (!isHeading) return;
+                const txt = (el.innerText || "").trim();
+                if (!txt) return;
+                const id = el.getAttribute("data-source-node-id") || ("hd_" + idx);
+                el.setAttribute("data-dox-outline-id", id);
+                out.push({ id: id, title: txt, style: styleAttr });
+              });
+            }
+            bridge().onOutline(JSON.stringify(out));
+          } catch (_) {
+            bridge().onOutline("[]");
+          }
+        },
+
+        scrollToOutline: function (outlineId) {
+          try {
+            const el = document.querySelector('[data-dox-outline-id="' + CSS.escape(outlineId) + '"]')
+              || document.querySelector('[data-source-node-id="' + CSS.escape(outlineId) + '"]');
+            if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+          } catch (_) {}
+        },
+
+        exportDocx: async function (requestId) {
+          if (!instance || !bridge()) return;
+          try {
+            const blob = await instance.export({ exportType: ["docx"], triggerDownload: false });
+            const buffer = await blob.arrayBuffer();
+            const bytes = new Uint8Array(buffer);
+            // Convert bytes to Base64 in safe 24KB slices (divisible by 3 to avoid mid-padding)
+            bridge().onExportStart(requestId);
+            const sliceSize = 24576;
+            for (let offset = 0; offset < bytes.length; offset += sliceSize) {
+              const slice = bytes.subarray(offset, Math.min(offset + sliceSize, bytes.length));
+              let binary = "";
+              for (let i = 0; i < slice.length; i++) {
+                binary += String.fromCharCode(slice[i]);
+              }
+              bridge().onExportChunk(requestId, btoa(binary));
+            }
+            bridge().onExportComplete(requestId);
+          } catch (err) {
+            bridge().onExportError(requestId, (err && err.message) ? err.message : "Export failed");
+          }
+        },
+      };
+
+      if (bridge()) {
+        bridge().onHtmlLoaded();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bhuvan.dox.ui.components.ColorPreference
@@ -212,6 +213,39 @@ fun SettingsScreen(
             }
         }
 
+        SectionHeader("Word Documents")
+        SettingsGroup {
+            item { shape ->
+                SwitchPreference(
+                    title = "Print layout",
+                    subtitle = "Show paginated document sheets instead of flowing mobile text",
+                    checked = settings.docxPrintLayout,
+                    onCheckedChange = viewModel::setDocxPrintLayout,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                SwitchPreference(
+                    title = "Dark paper in dark mode",
+                    subtitle = "Use dark paper surface when reading Word documents",
+                    checked = settings.docxDarkPaper,
+                    onCheckedChange = viewModel::setDocxDarkPaper,
+                    shape = shape,
+                )
+            }
+            item { shape ->
+                DropdownPreference(
+                    title = "Text scale",
+                    subtitle = "Default document text zoom percentage",
+                    selected = settings.docxFontScalePercent,
+                    options = listOf(85, 100, 115, 130, 150),
+                    optionLabel = { "$it%" },
+                    onSelect = viewModel::setDocxFontScalePercent,
+                    shape = shape,
+                )
+            }
+        }
+
         SectionHeader("Application & About")
         SettingsGroup {
             item { shape ->
@@ -239,4 +273,10 @@ fun SettingsScreen(
             onDismiss = { showColorDialog = false },
         )
     }
+}
+
+@Preview
+@Composable
+private fun settingscreen(){
+    SettingsScreen(onBackClick = {}, onFontsClick = {}, onAboutClick = {}, onUpdatesClick = {})
 }

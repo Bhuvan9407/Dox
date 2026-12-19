@@ -40,4 +40,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setTextMonospace(enabled: Boolean) { viewModelScope.launch { repository.setTextMonospace(enabled) } }
     fun setTextFontSizeSp(sizeSp: Int) { viewModelScope.launch { repository.setTextFontSizeSp(sizeSp) } }
     fun setPdfDarkPageView(enabled: Boolean) { viewModelScope.launch { repository.setPdfDarkPageView(enabled) } }
+    fun setDocxPrintLayout(enabled: Boolean) { viewModelScope.launch { repository.setDocxPrintLayout(enabled) } }
+    fun setDocxDarkPaper(enabled: Boolean) { viewModelScope.launch { repository.setDocxDarkPaper(enabled) } }
+    fun setDocxFontScalePercent(percent: Int) { viewModelScope.launch { repository.setDocxFontScalePercent(percent) } }
 }

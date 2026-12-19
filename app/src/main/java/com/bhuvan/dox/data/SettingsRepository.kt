@@ -39,6 +39,10 @@ data class AppSettings(
     val textFontSizeSp: Int = 16,
     // PDF files
     val pdfDarkPageView: Boolean = false,
+    // Word (.docx) files
+    val docxPrintLayout: Boolean = true,
+    val docxDarkPaper: Boolean = false,
+    val docxFontScalePercent: Int = 100,
 )
 
 class SettingsRepository(context: Context) {
@@ -69,6 +73,10 @@ class SettingsRepository(context: Context) {
             textMonospace = prefs[TEXT_MONOSPACE] ?: defaults.textMonospace,
             textFontSizeSp = (prefs[TEXT_FONT_SIZE_SP] ?: defaults.textFontSizeSp).coerceIn(12, 28),
             pdfDarkPageView = prefs[PDF_DARK_PAGE_VIEW] ?: defaults.pdfDarkPageView,
+            docxPrintLayout = prefs[DOCX_PRINT_LAYOUT] ?: defaults.docxPrintLayout,
+            docxDarkPaper = prefs[DOCX_DARK_PAPER] ?: defaults.docxDarkPaper,
+            docxFontScalePercent = (prefs[DOCX_FONT_SCALE_PERCENT] ?: defaults.docxFontScalePercent)
+                .coerceIn(75, 160),
         )
     }
 
@@ -101,6 +109,11 @@ class SettingsRepository(context: Context) {
     suspend fun setTextMonospace(enabled: Boolean) { store.edit { it[TEXT_MONOSPACE] = enabled } }
     suspend fun setTextFontSizeSp(sizeSp: Int) { store.edit { it[TEXT_FONT_SIZE_SP] = sizeSp.coerceIn(12, 28) } }
     suspend fun setPdfDarkPageView(enabled: Boolean) { store.edit { it[PDF_DARK_PAGE_VIEW] = enabled } }
+    suspend fun setDocxPrintLayout(enabled: Boolean) { store.edit { it[DOCX_PRINT_LAYOUT] = enabled } }
+    suspend fun setDocxDarkPaper(enabled: Boolean) { store.edit { it[DOCX_DARK_PAPER] = enabled } }
+    suspend fun setDocxFontScalePercent(percent: Int) {
+        store.edit { it[DOCX_FONT_SCALE_PERCENT] = percent.coerceIn(75, 160) }
+    }
 
     private companion object {
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -120,5 +133,8 @@ class SettingsRepository(context: Context) {
         val TEXT_MONOSPACE = booleanPreferencesKey("text_monospace")
         val TEXT_FONT_SIZE_SP = intPreferencesKey("text_font_size_sp")
         val PDF_DARK_PAGE_VIEW = booleanPreferencesKey("pdf_dark_page_view")
+        val DOCX_PRINT_LAYOUT = booleanPreferencesKey("docx_print_layout")
+        val DOCX_DARK_PAPER = booleanPreferencesKey("docx_dark_paper")
+        val DOCX_FONT_SCALE_PERCENT = intPreferencesKey("docx_font_scale_percent")
     }
 }
